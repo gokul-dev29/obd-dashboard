@@ -241,10 +241,17 @@ function cmStats() {
 }
 function cmStep(dir) {
   const cv = $("cm-canvas"), v = cmVisible(CM.series[0]); if (!v.length) return;
-  let i = cv._cur == null ? (dir > 0 ? -1 : v.length) : v.findIndex((p) => p[0] >= cv._cur - 1e-6);
-  if (i < 0) i = dir > 0 ? -1 : v.length;
-  if (cv._cur != null && v[i] && Math.abs(v[i][0] - cv._cur) > 1e-6 && dir < 0) i++;
-  i = Math.max(0, Math.min(v.length - 1, i + dir));
+  let i;
+  if (cv._cur == null) i = dir > 0 ? 0 : v.length - 1;
+  else {
+    const at = v.findIndex((p) => Math.abs(p[0] - cv._cur) < 1e-6);
+    if (at >= 0) i = at + dir;                                         // on a reading: move one step
+    else {                                                             // between readings: nearest one in that direction
+      const after = v.findIndex((p) => p[0] > cv._cur);
+      i = dir > 0 ? (after < 0 ? v.length - 1 : after) : (after < 0 ? v.length - 1 : after - 1);
+    }
+  }
+  i = Math.max(0, Math.min(v.length - 1, i));
   cv._cur = v[i][0]; redraw(cv); cmStats();
 }
 function cmExtreme(sign) {

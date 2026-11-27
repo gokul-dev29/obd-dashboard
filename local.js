@@ -321,7 +321,9 @@
     P0300: "Misfires: on the M16A these are often a failing ignition coil or worn spark plugs. Fix soon; misfires damage the catalytic converter.",
     P0420: "The catalytic converter is ageing, or the rear O2 sensor is faulty.", P0011: "VVT timing fault: often low or old engine oil. Check the oil level first.",
     P0128: "The thermostat is probably stuck open: the engine warms up slowly and uses more fuel." };
-  const describe = (c) => DTC[c] || ({ P1: "Manufacturer-specific powertrain code (Suzuki)", C: "Chassis (ABS, suspension, steering)", B: "Body", U: "Network communication" }[c.slice(0, 2)] || { P0: "Powertrain" }[c.slice(0, 2)] || "Powertrain") + (DTC[c] ? "" : " (no exact description stored)");
+  const CAT2 = { P0: "Powertrain (fuel, air, ignition or emissions)", P1: "Manufacturer-specific powertrain code (Suzuki)", P2: "Fuel, air metering or emission controls", P3: "Fuel, air metering or ignition" };
+  const CAT1 = { C: "Chassis (ABS, suspension, steering)", B: "Body (airbags, lighting, comfort)", U: "Network communication" };
+  const describe = (c) => DTC[c] || ((CAT2[c.slice(0, 2)] || CAT1[c[0]] || "Unknown code") + " (no exact description stored)");
 
   /* ---------------- IndexedDB ---------------- */
   const DB = {
@@ -765,9 +767,17 @@
       const [, d] = engine(await C.elm.request("0600")); C.mode06 = [];
       if (d && d.length >= 6 && d[0] === 0x46) for (const tid of bitmap(0, d.slice(2, 6)).slice(0, 32)) {
         if (tid % 32 === 0) continue;
-        for (const [, x] of await C.elm.request("06" + tid.toString(16).padStart(2, "0").toUpperCase())) if (x.length >= 7 && !C.elm.isCan) {
-          const lim = u16(x, 5), v = u16(x, 3), isMin = !!(x[2] & 0x80);
-          C.mode06.push({ tid: x[1].toString(16).toUpperCase(), comp: (x[2] & 0x7F).toString(16).toUpperCase(), value: v, min: isMin ? lim : null, max: isMin ? null : lim, pass: isMin ? v >= lim : v <= lim });
+        for (const [, x] of await C.elm.request("06" + tid.toString(16).padStart(2, "0").toUpperCase())) {
+          if (C.elm.isCan) {            // 46 MID [TID UAS V V MIN MIN MAX MAX]*
+            for (let i = 2; i + 9 <= x.length; i += 9) {
+              const v = u16(x, i + 2), lo = u16(x, i + 4), hi = u16(x, i + 6);
+              C.mode06.push({ mid: x[1].toString(16).padStart(2, "0").toUpperCase(), tid: x[i].toString(16).padStart(2, "0").toUpperCase(),
+                unit_id: x[i + 1].toString(16).padStart(2, "0").toUpperCase(), value: v, min: lo, max: hi, pass: lo <= v && v <= hi });
+            }
+          } else if (x.length >= 7) {   // 46 TID CID V V LIM LIM
+            const lim = u16(x, 5), v = u16(x, 3), isMin = !!(x[2] & 0x80);
+            C.mode06.push({ tid: x[1].toString(16).toUpperCase(), comp: (x[2] & 0x7F).toString(16).toUpperCase(), value: v, min: isMin ? lim : null, max: isMin ? null : lim, pass: isMin ? v >= lim : v <= lim });
+          }
         }
       }
       return C.mode06;
