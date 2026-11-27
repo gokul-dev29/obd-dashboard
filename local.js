@@ -14,20 +14,8 @@
   class BusError extends Error {}
   class UnsafeCommand extends Error {}
 
-  /* ---------------- vehicle profile ---------------- */
-  const PROFILE = {
-    name: "Maruti Suzuki SX4 ZXi (2010)", engine: "M16A 1.6 litre 4-cylinder petrol, 16-valve DOHC with VVT",
-    gearbox: "5-speed manual", displacement_l: 1.586, tank_l: 50, claimed_kmpl: 15.0,
-    idle_rpm: [650, 850], normal_coolant_c: [80, 104], idle_map_kpa: [25, 40],
-    gear_ratios: [3.545, 1.904, 1.240, 0.914, 0.717], final_drive: 4.235, tyre_circ_m: 1.985,
-    notes: [
-      "Petrol SX4s of this age commonly log P0171 (lean, from a vacuum or PCV leak), P0300 to P0304 (coils or plugs) and P0420 (ageing catalyst).",
-      "The M16A's VVT needs clean oil at the right level; P0011 or P0010 often follow overdue oil changes.",
-      "Long term fuel trim beyond ±10% on a warm engine points to a leak or a sensor going off.",
-      "This car has no misfire counters on OBD: misfires show only as P0300 to P0304 codes and as a rough idle.",
-    ],
-  };
-  const GEAR_REF = PROFILE.gear_ratios.map((r) => (1000 / 60) / (r * PROFILE.final_drive) * PROFILE.tyre_circ_m * 3.6);
+  /* ---------------- shared tables (static/obd-tables.json, same file the Mac app uses) ---------------- */
+  let T = null, PROFILE = null, GEAR_REF = [], M = {}, LEN = {}, DTC = {}, ADVICE = {}, CATS = {};
 
   /* ---------------- safety allowlist (same as obd/elm.py) ---------------- */
   const SAFE_SERVICES = new Set(["01", "02", "03", "05", "06", "07", "09", "0A", "21", "22", "1A", "3E"]);
@@ -263,35 +251,38 @@
   const trim = (a) => Math.round(((a - 128) * 100) / 128 * 10) / 10;
   const r = (x, n = 1) => Math.round(x * 10 ** n) / 10 ** n;
   const pct = (d) => r((d[0] * 100) / 255);
-  const FUEL_STATUS = { 0: "Engine off", 1: "Open loop (warming up)", 2: "Closed loop (normal)", 4: "Open loop (heavy load or deceleration fuel cut)", 8: "Open loop (system fault)", 16: "Closed loop with fault in a feedback sensor" };
-  const OBD_STD = { 1: "OBD-II (California ARB)", 2: "OBD (US EPA)", 3: "OBD and OBD-II", 6: "EOBD (Europe)", 7: "EOBD and OBD-II", 10: "JOBD (Japan)", 31: "IOBD I (India)", 32: "IOBD II (India)" };
-  const M = {
-    0x03: ["fuel_status", "Fuel system status", "", (d) => FUEL_STATUS[d[0]] || "Code " + d[0]],
-    0x04: ["load", "Calculated engine load", "%", pct], 0x05: ["coolant", "Coolant temperature", "°C", (d) => d[0] - 40],
-    0x06: ["stft1", "Short term fuel trim, bank 1", "%", (d) => trim(d[0])], 0x07: ["ltft1", "Long term fuel trim, bank 1", "%", (d) => trim(d[0])],
-    0x0A: ["fuel_pressure", "Fuel pressure", "kPa", (d) => d[0] * 3], 0x0B: ["map", "Intake manifold pressure", "kPa", (d) => d[0]],
-    0x0C: ["rpm", "Engine speed", "rpm", (d) => Math.round(u16(d) / 4)], 0x0D: ["speed", "Vehicle speed", "km/h", (d) => d[0]],
-    0x0E: ["timing", "Ignition timing advance", "°", (d) => r(d[0] / 2 - 64)], 0x0F: ["iat", "Intake air temperature", "°C", (d) => d[0] - 40],
-    0x10: ["maf", "Mass air flow", "g/s", (d) => r(u16(d) / 100, 2)], 0x11: ["throttle", "Throttle position", "%", pct],
-    0x13: ["o2_present", "Oxygen sensors present", "", (d) => [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => d[0] & (1 << i)).map((i) => `B${1 + (i >> 2)}S${1 + (i % 4)}`).join(" ")],
-    0x1C: ["obd_standard", "OBD standard", "", (d) => OBD_STD[d[0]] || "Code " + d[0]],
-    0x1F: ["run_time", "Run time since engine start", "s", (d) => u16(d)], 0x21: ["dist_mil", "Distance driven with warning light on", "km", (d) => u16(d)],
-    0x2C: ["egr_cmd", "Commanded EGR", "%", pct], 0x2E: ["evap_purge", "Commanded evaporative purge", "%", pct], 0x2F: ["fuel_level", "Fuel tank level", "%", pct],
-    0x30: ["warmups", "Warm-ups since codes cleared", "", (d) => d[0]], 0x31: ["dist_clear", "Distance since codes cleared", "km", (d) => u16(d)],
-    0x32: ["evap_vp", "Evap system vapour pressure", "Pa", (d) => r(s16(d) / 4)], 0x33: ["baro", "Barometric pressure", "kPa", (d) => d[0]],
-    0x3C: ["cat_b1s1", "Catalyst temperature, bank 1 sensor 1", "°C", (d) => r(u16(d) / 10 - 40)],
-    0x42: ["ecu_volt", "Control module voltage", "V", (d) => r(u16(d) / 1000, 2)], 0x43: ["abs_load", "Absolute load", "%", (d) => r((u16(d) * 100) / 255)],
-    0x44: ["lambda_cmd", "Commanded air-fuel ratio (lambda)", "λ", (d) => r((u16(d) * 2) / 65536, 3)], 0x45: ["rel_throttle", "Relative throttle position", "%", pct],
-    0x46: ["ambient", "Outside air temperature", "°C", (d) => d[0] - 40], 0x47: ["throttle_b", "Absolute throttle position B", "%", pct],
-    0x49: ["pedal_d", "Accelerator pedal position D", "%", pct], 0x4A: ["pedal_e", "Accelerator pedal position E", "%", pct],
-    0x4C: ["throttle_cmd", "Commanded throttle actuator", "%", pct], 0x4D: ["time_mil", "Time run with warning light on", "min", (d) => u16(d)],
-    0x4E: ["time_clear", "Time since codes cleared", "min", (d) => u16(d)], 0x5C: ["oil_temp", "Engine oil temperature", "°C", (d) => d[0] - 40],
-    0x5E: ["fuel_rate", "Engine fuel rate", "L/h", (d) => r(u16(d) / 20, 2)], 0xA6: ["odometer", "Odometer", "km", (d) => r(((d[0] * 2 ** 24) + (d[1] << 16) + (d[2] << 8) + d[3]) / 10)],
+  // round half to even, like Python's round(), so both apps print identical numbers
+  const rnd = (x, dp) => {
+    // Same as Python's round(): decide on the exact binary value (toFixed does that), and only an
+    // exact half goes to the even neighbour.
+    const t = Math.abs(x).toFixed(Math.min(100, dp + 60)), tail = t.slice(t.indexOf(".") + 1 + dp);
+    if (/^50*$/.test(tail)) {
+      const f = Math.floor(Math.abs(x) * 10 ** dp), n = f % 2 === 0 ? f : f + 1;
+      return Math.sign(x) * n / 10 ** dp;
+    }
+    return Number(x.toFixed(dp));
   };
-  for (let i = 0; i < 8; i++) M[0x14 + i] = [`o2_b${1 + (i >> 2)}s${1 + (i % 4)}`, `Oxygen sensor B${1 + (i >> 2)}S${1 + (i % 4)} voltage`, "V", (d) => r(d[0] / 200, 3)];
-  const LEN = { 0x01: 4, 0x03: 2, 0x0C: 2, 0x10: 2, 0x1F: 2, 0x21: 2, 0x31: 2, 0x32: 2, 0x3C: 2, 0x42: 2, 0x43: 2, 0x44: 2, 0x4D: 2, 0x4E: 2, 0x5E: 2 };
-  for (const p of [4, 5, 6, 7, 0xA, 0xB, 0xD, 0xE, 0xF, 0x11, 0x13, 0x1C, 0x2C, 0x2E, 0x2F, 0x30, 0x33, 0x45, 0x46, 0x47, 0x49, 0x4A, 0x4C, 0x5C]) LEN[p] = 1;
-  for (let p = 0x14; p < 0x1C; p++) LEN[p] = 2;
+  const u32 = (a, b, c, d) => a * 2 ** 24 + (b << 16) + (c << 8) + d;
+  function exprDecoder(expr, dp) {
+    const fn = new Function("A", "B", "C", "D", "s16", "u32", "return (" + expr + ");");   // formulas come only from our own tables file
+    const s16h = (a, b) => s16([a, b]);
+    return (d) => { const v = fn(d[0] || 0, d[1] || 0, d[2] || 0, d[3] || 0, s16h, u32); return dp == null ? v : rnd(v, dp); };
+  }
+  function loadTables(t) {
+    T = t; PROFILE = t.profile; DTC = t.dtc; ADVICE = t.advice; CATS = t.dtc_categories;
+    GEAR_REF = PROFILE.gear_ratios.map((x) => (1000 / 60) / (x * PROFILE.final_drive) * PROFILE.tyre_circ_m * 3.6);
+    M = {}; LEN = {};
+    for (const [h, d] of Object.entries(t.pids)) {
+      let fn;
+      if (d.enum) { const e = t.enums[d.enum]; fn = (b) => e[String(b[0])] || "Code " + b[0]; }
+      else if (d.special === "o2_bits") fn = (b) => [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => b[0] & (1 << i)).map((i) => `B${1 + (i >> 2)}S${1 + (i % 4)}`).join(" ");
+      else if (d.special === "pto") fn = (b) => (b[0] & 1 ? "On" : "Off");
+      else if (d.special) fn = (b) => "0x" + b[0].toString(16).padStart(2, "0").toUpperCase();
+      else fn = exprDecoder(d.expr, d.dp);
+      M[parseInt(h, 16)] = [d.key, d.name, d.unit, fn];
+    }
+    for (const [h, n] of Object.entries(t.lengths)) LEN[parseInt(h, 16)] = n;
+  }
   const bitmap = (base, d) => { const o = []; for (let i = 0; i < 32; i++) if (d[i >> 3] & (0x80 >> (i % 8))) o.push(base + i + 1); return o; };
   const dtcCode = (hi, lo) => "PCBU"[hi >> 6] + ((hi >> 4) & 3) + (hi & 15).toString(16).toUpperCase() + lo.toString(16).padStart(2, "0").toUpperCase();
   function parseDtcs(msgs, isCan) {
@@ -309,21 +300,11 @@
     if (!(b & 8)) SPARK.forEach((n, i) => { const s = !!(c & (1 << i)); mons.push({ name: n, supported: s, complete: s && !(dd & (1 << i)) }); });
     return { mil: !!(a & 0x80), dtc_count: a & 0x7F, ignition: b & 8 ? "Compression (diesel)" : "Spark (petrol)", monitors: mons };
   }
-  const DTC = { P0010: "Camshaft timing (VVT) actuator circuit, bank 1", P0011: "Camshaft timing over-advanced or performance, bank 1", P0101: "Mass air flow circuit range or performance",
-    P0102: "Mass air flow circuit low", P0113: "Intake air temperature circuit high", P0117: "Coolant temperature circuit low", P0118: "Coolant temperature circuit high",
-    P0122: "Throttle position sensor circuit low", P0128: "Coolant below thermostat regulating temperature (thermostat stuck open)", P0130: "O2 sensor circuit, bank 1 sensor 1",
-    P0133: "O2 sensor slow response, bank 1 sensor 1", P0135: "O2 sensor heater circuit, bank 1 sensor 1", P0141: "O2 sensor heater circuit, bank 1 sensor 2",
-    P0171: "System too lean, bank 1", P0172: "System too rich, bank 1", P0300: "Random or multiple cylinder misfire", P0301: "Cylinder 1 misfire", P0302: "Cylinder 2 misfire",
-    P0303: "Cylinder 3 misfire", P0304: "Cylinder 4 misfire", P0325: "Knock sensor circuit", P0335: "Crankshaft position sensor circuit", P0340: "Camshaft position sensor circuit",
-    P0420: "Catalyst efficiency below threshold, bank 1", P0443: "Evap purge control valve circuit", P0500: "Vehicle speed sensor", P0505: "Idle air control system",
-    P0562: "System voltage low", P0601: "Engine control module memory checksum error", P1500: "Engine starter signal circuit (Suzuki)", P1510: "ECM back-up power supply (Suzuki)" };
-  const ADVICE = { P0171: "Usually unmetered air: a cracked intake hose, PCV hose or a vacuum leak. A weak fuel pump or dirty injectors can also cause it.",
-    P0300: "Misfires: on the M16A these are often a failing ignition coil or worn spark plugs. Fix soon; misfires damage the catalytic converter.",
-    P0420: "The catalytic converter is ageing, or the rear O2 sensor is faulty.", P0011: "VVT timing fault: often low or old engine oil. Check the oil level first.",
-    P0128: "The thermostat is probably stuck open: the engine warms up slowly and uses more fuel." };
-  const CAT2 = { P0: "Powertrain (fuel, air, ignition or emissions)", P1: "Manufacturer-specific powertrain code (Suzuki)", P2: "Fuel, air metering or emission controls", P3: "Fuel, air metering or ignition" };
-  const CAT1 = { C: "Chassis (ABS, suspension, steering)", B: "Body (airbags, lighting, comfort)", U: "Network communication" };
-  const describe = (c) => DTC[c] || ((CAT2[c.slice(0, 2)] || CAT1[c[0]] || "Unknown code") + " (no exact description stored)");
+  function describe(c) {          // same rules as obd/dtc.py describe()
+    if (DTC[c]) return DTC[c];
+    for (const k of [c.slice(0, 3), c.slice(0, 2), c.slice(0, 1)]) if (CATS[k]) return CATS[k] + " (no exact description stored for this code)";
+    return "Unknown code";
+  }
 
   /* ---------------- IndexedDB ---------------- */
   const DB = {
@@ -353,7 +334,8 @@
     all: (s) => DB.req(s, "readonly", (o) => o.getAll()),
     byIndex: (s, idx, range) => DB.req(s, "readonly", (o) => o.index(idx).getAll(range)),
   };
-  const DEFAULTS = { fuel_price: 107.77, fuel_price_note: "Chennai petrol, 27 Nov 2026 (DTNext)", fuel_factor: 1.0, volumetric_eff: 0.85, port: "bridge", protocol: "" };
+  const PRICE_URL = "https://raw.githubusercontent.com/gokul-dev29/obd-dashboard/main/price/chennai-petrol.json";
+  const DEFAULTS = { fuel_price: 107.77, fuel_price_note: "Chennai petrol, 27 Nov 2026 (DTNext)", auto_price: true, price_date: "27 Nov 2026", fuel_factor: 1.0, volumetric_eff: 0.85, port: "bridge", protocol: "" };
   let SETTINGS = { ...DEFAULTS };
   const saveSettings = async (ch) => { SETTINGS = { ...SETTINGS, ...ch }; await DB.put("kv", SETTINGS, "settings"); return SETTINGS; };
 
@@ -394,7 +376,7 @@
     sim: false, port: null, elm: null, state: "no_link", state_msg: "Tap Connect scanner to choose your OBDII scanner", info: {}, supported: [], live: {}, raw: {},
     log: [], hist: [], dtcs: { stored: [], pending: [], permanent: [], checked: null }, mon: null, freeze: {}, vinfo: {}, mode06: [], mfr: {},
     scan: { running: false, done: 0, total: 0, service: "", found: 0 }, watch: false, voltage: null, trip: null, lastEngine: 0, lastSpeed: null,
-    connects: 0, since: null, cycle: 0, multiOk: true, derived: {}, running: false, gears: null, lastDb: 0, gearSaved: 0, wakeLock: null,
+    connects: 0, since: null, cycle: 0, multiOk: true, crankBuf: [], crankPending: null, cranks: [], derived: {}, running: false, gears: null, lastDb: 0, gearSaved: 0, wakeLock: null,
   };
   function note(kind, msg) { const e = { ts: now(), kind, msg }; C.log.unshift(e); C.log.length = Math.min(C.log.length, 300); DB.add("events", e).catch(() => {}); }
   const val = (k) => { const v = C.live[k]; return !v || v.stale ? null : v.value; };
@@ -549,7 +531,37 @@
       if (t0 - C.lastDb >= 2) { C.lastDb = t0; DB.add("samples", { ...pt, trip_id: C.trip ? C.trip.id : null }).catch(() => {}); }
     }
   }
+  /* engine off, ignition on: sample battery voltage fast to catch the dip while cranking */
+  async function pollCrank() {
+    const v = await C.elm.voltage(), rpm = await readPid(0x0C), t0 = now();
+    if (v) C.voltage = v;
+    if (v == null && rpm == null) { C.misses = (C.misses || 0) + 1; if (C.misses >= 6) { C.misses = 0; throw new BusError("no answer with the engine off six times in a row"); } }
+    else C.misses = 0;
+    C.crankBuf.push([t0, v, rpm || 0]); if (C.crankBuf.length > 200) C.crankBuf.shift();
+    if (rpm && rpm > 400) startCrank(t0, false);
+    await derive();
+    await sleep(C.sim ? 200 : 20);
+  }
+  function startCrank(t0, reset) {
+    const win = C.crankBuf.filter((x) => t0 - x[0] <= 12 && x[1]);
+    if (!win.length) return;
+    const before = win.filter((x) => t0 - x[0] > 4).map((x) => x[1]).sort((a, b) => a - b), rest = before.length ? before[before.length >> 1] : win[0][1];
+    C.crankPending = { ts: t0, rest_v: r(rest, 2), min_v: r(Math.min(...win.map((x) => x[1])), 2), samples: win.length, reset: reset ? 1 : 0 };
+    C.crankBuf = [];
+  }
+  async function finishCrank() {
+    const c = C.crankPending;
+    if (c && now() - c.ts > 10) {
+      c.run_v = C.voltage; C.cranks.unshift(c); C.cranks.length = Math.min(C.cranks.length, 20);
+      await DB.put("kv", C.cranks, "cranks");
+      note("info", `Engine start: battery ${c.rest_v.toFixed(1)} V at rest, lowest ${c.min_v.toFixed(1)} V while cranking`);
+      C.crankPending = null;
+    }
+  }
   async function pollOnce() {
+    const rpmNow = val("rpm");
+    if (rpmNow != null && rpmNow < 300) return pollCrank();
+    await finishCrank();
     C.cycle++;
     const sup = new Set(C.supported);
     let todo = FAST.filter((p) => sup.has(p));
@@ -600,7 +612,10 @@
       }
       try { await pollOnce(); }
       catch (e) {
-        if (e instanceof LinkError) await drop("no_link", "Link lost: " + e.message);
+        if (e instanceof LinkError) {
+          if (/rebooted/.test(e.message) && C.crankBuf.length) startCrank(now(), true);   // scanner reset by the cranking dip
+          await drop("no_link", "Link lost: " + e.message);
+        }
         else if (e instanceof BusError) await drop("no_car", "Car stopped answering (" + e.message + "). Ignition off?");
         else { note("error", "Collector error: " + e.message); await sleep(1000); }
       }
@@ -644,6 +659,26 @@
   }
 
   /* ---------------- health ---------------- */
+  function roughRunning(idle) {     // same rules as rough_running() in obd/collector.py
+    if (idle.length < 20) return null;
+    let ev = 0;
+    for (let i = 1; i < idle.length; i++) {
+      const a = idle[i - 1], b = idle[i];
+      if (b.ts - a.ts > 3) continue;
+      const steady = a.throttle == null || b.throttle == null || Math.abs(a.throttle - b.throttle) < 1.5;
+      const drop = a.rpm != null && b.rpm != null && a.rpm - b.rpm >= 60 && steady;
+      const lean = b.closed && b.o2s1 != null && b.o2s1 < 0.08 && (a.o2s1 || 0) > 0.3;
+      if (drop || lean) ev++;
+    }
+    const per = ev / Math.max((idle[idle.length - 1].ts - idle[0].ts) / 60, 0.5);
+    return { per_min: per, verdict: per < 1 ? "ok" : per < 4 ? "warn" : "bad" };
+  }
+  function crankVerdict(minV, reset) {
+    if (reset) return ["warn", "The scanner rebooted while cranking, so the voltage dipped very low. Have the battery tested."];
+    if (minV >= 10) return ["ok", "The battery holds up well while cranking."];
+    if (minV >= 9.6) return ["warn", "The battery dips quite low while cranking: it is getting weak. Test it before it fails."];
+    return ["bad", "The battery collapses while cranking: it is likely failing. Replace or test it soon."];
+  }
   const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
   const sd = (a) => { const m = mean(a); return Math.sqrt(mean(a.map((x) => (x - m) ** 2))); };
   function health() {
@@ -684,6 +719,13 @@
       add("Engine", "Warm idle speed", m >= lo - 50 && m <= hi + 100 ? "ok" : "warn", Math.round(m) + " rpm", `${lo} to ${hi} rpm`, m >= lo - 50 && m <= hi + 100 ? "Normal idle." : "Idle is off target: a dirty throttle body or vacuum leak is the usual cause.");
       add("Engine", "Idle smoothness", s < 25 ? "ok" : s < 60 ? "warn" : "bad", "±" + Math.round(s) + " rpm", "Under ±25 rpm", s < 25 ? "Smooth." : "Hunting or rough idle: check plugs, coils and for vacuum leaks.");
     }
+    const rr = roughRunning(idle);
+    if (rr) add("Engine", "Rough running at idle", rr.verdict, rr.per_min.toFixed(1) + " events/min", "Under 1 per minute",
+      rr.verdict === "ok" ? "Smooth: no sign of misfires." : "Sudden rpm drops with lean spikes on the front O2 sensor, the usual signature of a misfire. Check spark plugs and ignition coils; the scanner samples slowly, so treat this as a hint.");
+    if (C.cranks.length) {
+      const x = C.cranks[0], [vd, ex] = crankVerdict(x.min_v, !!x.reset);
+      add("Electrical", "Battery at engine start", vd, `lowest ${x.min_v.toFixed(1)} V (rest ${x.rest_v.toFixed(1)} V)`, "Lowest 10.0 V or more", ex);
+    }
     const order = { bad: 0, warn: 1, unknown: 2, info: 3, ok: 4 }, worst = Math.min(4, ...checks.map((c) => order[c.verdict]));
     const codes = []; for (const kind of ["stored", "pending", "permanent"]) for (const c of dt[kind]) codes.push({ code: c, kind, desc: describe(c), advice: ADVICE[c] || "" });
     return { summary: ["Needs attention", "Some things to watch", "Not enough data yet", "Looks fine", "Looks healthy"][worst], worst, checks, codes, monitors: C.mon, freeze: C.freeze, notes: PROFILE.notes, warm_samples: warm.length, checked: dt.checked };
@@ -718,6 +760,35 @@
       dtc_count: C.dtcs.stored.length + C.dtcs.pending.length, mil: !!(C.mon && C.mon.mil), local: true, has_port: !!C.port,
       link: { connects: C.connects, since: C.since, ...(C.elm ? C.elm.stats : {}) }, bridge: null, settings: SETTINGS, profile_name: PROFILE.name, ts: now(), record: rec };
   }
+  const todayStr = () => { const d = new Date(); return `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${d.getFullYear()}`; };
+  async function refreshPrice(force) {
+    if (!force && (!SETTINGS.auto_price || SETTINGS.price_date === todayStr())) return SETTINGS;
+    let d;
+    try { const r = await fetch(PRICE_URL, { cache: "no-cache" }); d = await r.json(); } catch (e) { if (force) throw new Error("Could not get today's price; check the internet connection"); return SETTINGS; }
+    if (!(d.price >= 60 && d.price <= 200)) { if (force) throw new Error("The price file looks wrong"); return SETTINGS; }
+    if (SETTINGS.fuel_price !== d.price) note("info", `Petrol price updated: ₹${d.price.toFixed(2)} (${d.date})`);
+    return saveSettings({ fuel_price: d.price, price_date: d.date, auto_price: true, fuel_price_note: `Chennai petrol, ${d.date} (updated daily)` });
+  }
+  async function importData(d) {      // same merge rules as import_data() in server.py
+    if (!d || !Array.isArray(d.trips)) throw new Error("This backup has no trips");
+    const have = (await DB.all("trips")).map((t) => t.start), byTrip = {};
+    for (const x of d.samples || []) (byTrip[x.trip_id] = byTrip[x.trip_id] || []).push(x);
+    let added = 0, skipped = 0;
+    for (const t of d.trips) {
+      if (typeof t.start !== "number" || have.some((h) => Math.abs(t.start - h) < 2)) { skipped++; continue; }
+      const copy = { ...t, open: 0 }; delete copy.id; delete copy.kmpl;
+      const id = await DB.add("trips", copy);
+      for (const x of byTrip[t.id] || []) { const y = { ...x, trip_id: id }; delete y.rowid; await DB.add("samples", y); }
+      have.push(t.start); added++;
+    }
+    const fh = (await DB.all("fillups")).map((f) => f.ts); let fAdded = 0;
+    for (const f of d.fillups || []) if (typeof f.ts === "number" && !fh.some((h) => Math.abs(f.ts - h) < 60)) { const c = { ...f }; delete c.id; await DB.add("fillups", c); fAdded++; }
+    for (const c of d.cranks || []) if (typeof c.ts === "number" && !C.cranks.some((h) => Math.abs(c.ts - h.ts) < 30)) C.cranks.push(c);
+    C.cranks.sort((a, b) => b.ts - a.ts); await DB.put("kv", C.cranks, "cranks");
+    C._recTs = 0;
+    note("info", `Backup merged: ${added} trips added, ${skipped} already here`);
+    return { ok: true, trips_added: added, trips_skipped: skipped, fillups_added: fAdded };
+  }
   async function addFillup(litres, price) {
     if (!(litres >= 1 && litres <= 80)) throw new Error("Litres must be between 1 and 80");
     const fills = (await DB.all("fillups")).sort((a, b) => b.ts - a.ts), last = fills[0];
@@ -745,6 +816,9 @@
         return { trip, samples: rows.filter((_, i) => i % step === 0) };
       }
       if (p === "/api/fillups") return (await DB.all("fillups")).sort((a, b) => b.ts - a.ts);
+      if (p === "/api/export") return { kind: "sx4-obd-data", version: 1, device: "tablet", exported: now(),
+        trips: (await DB.all("trips")).filter((t) => !t.open), samples: (await DB.all("samples")).filter((x) => x.trip_id != null),
+        fillups: await DB.all("fillups"), cranks: C.cranks };
       if (p === "/api/hidden") return { vehicle_info: C.vinfo, adapter: C.info, supported: C.supported.map((x) => x.toString(16).padStart(2, "0").toUpperCase()),
         all_pids: C.supported.map((x) => { const s = M[x] || ["?", "PID " + x.toString(16).toUpperCase(), ""], k = "01" + x.toString(16).padStart(2, "0").toUpperCase();
           return { pid: k.slice(2), name: s[1], raw: (C.raw[k] || {}).hex, value: (C.live[s[0]] || {}).value, unit: s[2] }; }),
@@ -753,9 +827,12 @@
     }
     if (p === "/api/settings") {
       const ch = {};
-      if (body.fuel_price != null) { const f = parseFloat(body.fuel_price); if (!(f >= 30 && f <= 300)) throw new Error("Fuel price looks wrong"); ch.fuel_price = f; ch.fuel_price_note = "Set by you on " + new Date().toLocaleDateString("en-IN"); }
+      if (body.fuel_price != null) { const f = parseFloat(body.fuel_price); if (!(f >= 30 && f <= 300)) throw new Error("Fuel price looks wrong"); ch.fuel_price = f; ch.fuel_price_note = "Set by you on " + new Date().toLocaleDateString("en-IN"); ch.auto_price = false; }
+      if (body.auto_price != null) ch.auto_price = !!body.auto_price;
       return saveSettings(ch);
     }
+    if (p === "/api/price/refresh") return refreshPrice(true);
+    if (p === "/api/import") return importData(body);
     if (p === "/api/fillup") return addFillup(parseFloat(body.litres), parseFloat(body.price) || 0);
     if (p === "/api/reconnect") { if (C.elm) await C.elm.close(); C.state = "connecting"; return { ok: true }; }
     if (p === "/api/refresh_codes") { if (!(C.elm && C.elm.connected)) throw new Error("Not connected to the car"); await readDtcs(); return health(); }
@@ -811,7 +888,7 @@
   async function keepAwake() {
     try { if ("wakeLock" in navigator && !C.wakeLock && document.visibilityState === "visible") { C.wakeLock = await navigator.wakeLock.request("screen"); C.wakeLock.addEventListener("release", () => (C.wakeLock = null)); } } catch (e) {}
   }
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
   async function exportData() {
     const data = { exported: new Date().toISOString(), car: PROFILE.name, settings: SETTINGS, trips: await DB.all("trips"), fillups: await DB.all("fillups"), samples: await DB.all("samples") };
     const a = document.createElement("a");
@@ -819,10 +896,17 @@
     a.download = `sx4-obd-${new Date().toISOString().slice(0, 10)}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
+  async function fetchTables() {
+    const r = await fetch("obd-tables.json", { cache: "no-cache" });
+    if (!r.ok) throw new Error("Could not load obd-tables.json");
+    loadTables(await r.json());
+  }
   async function init() {
+    await fetchTables();
     await DB.open();
     SETTINGS = { ...DEFAULTS, ...((await DB.get("kv", "settings")) || {}) };
     C.gears = new Gears((await DB.get("kv", "gear_hist")) || {});
+    C.cranks = (await DB.get("kv", "cranks")) || [];
     // close trips left open by a closed tab, and seed the charts with the last 15 minutes
     for (const t of await DB.all("trips")) if (t.open) { t.open = 0; await DB.put("trips", t); }
     C.hist = (await DB.byIndex("samples", "ts", IDBKeyRange.lowerBound(now() - 900))).sort((a, b) => a.ts - b.ts);
@@ -830,7 +914,12 @@
     if (!C.sim && "serial" in navigator) { const ports = await navigator.serial.getPorts(); if (ports.length) { C.port = ports[0]; keepAwake(); } }
     if (!C.sim && !("serial" in navigator)) C.state_msg = "This browser cannot reach Bluetooth scanners. Open this page in Chrome 138 or newer.";
     run();
+    refreshPrice(false); setInterval(() => refreshPrice(false), 3600 * 1000);
   }
+  // Node tests load this file without a browser and only use the pure functions.
+  const TEST = { roughRunning, crankVerdict, loadTables, parseFrames, engine, checkSafe, parseDtcs, monitors, describe, gearOf, fuelRate, bitmap, rnd, SimLink, ELM, Gears,
+    decode: (pid, d) => M[pid][3](d), get M() { return M; }, get LEN() { return LEN; }, setSettings: (s) => { SETTINGS = { ...SETTINGS, ...s }; } };
+  if (typeof window === "undefined") { module.exports = TEST; return; }
   window.LOCAL_API = { api, ready: init(), choosePort, exportData, get sim() { return C.sim; } };
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

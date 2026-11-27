@@ -21,17 +21,20 @@
     <span class="chip" id="mil" hidden>Check engine light ON</span>
     <span class="meta" id="hdrvolt"></span>
     <span class="meta" id="hdrproto"></span>
+    <button class="btn ghost" id="soundbtn" title="Alert sounds for overheating and other warnings">Sound on</button>
     <button class="btn ghost" id="reconnect">Reconnect</button>
     <button class="btn ghost" id="stopapp" title="Stop the dashboard and the Bluetooth bridge">Stop</button>
   </div>
 </header>
 <nav class="tabs" id="tabs">
   <a href="#live" data-tab="live">Live</a>
+  <a href="#drive" data-tab="drive">Drive</a>
   <a href="#trips" data-tab="trips">Trips</a>
   <a href="#health" data-tab="health">Health</a>
   <a href="#hidden" data-tab="hidden">Hidden data</a>
   <a href="#connection" data-tab="connection">Connection</a>
 </nav>
+<div class="alertbar" id="alertbar" role="alert" hidden><span id="alerttext"></span><button class="btn" id="alertok">OK</button></div>
 <div class="banner" id="banner" hidden></div>
 <main>
   <!-- LIVE -->
@@ -40,7 +43,7 @@
       <div class="card gauges">
         <div class="gauge" id="g-speed"></div>
         <div class="gauge" id="g-rpm"></div>
-        <div class="gear"><div class="lbl">Gear</div><div class="big" id="gear">–</div><div class="lbl gearnote" id="gearnote"></div></div>
+        <div class="gear"><div class="lbl">Gear</div><div class="big" id="gear">–</div><div class="lbl gearnote" id="gearnote"></div><div class="ecohint" id="ecohint" hidden></div></div>
       </div>
       <div class="card trip-now">
         <h3>This trip</h3>
@@ -54,10 +57,14 @@
           <div><div class="lbl">Top speed</div><div class="val" id="t-top">–</div></div>
           <div><div class="lbl">Average speed</div><div class="val" id="t-avg">–</div></div>
           <div><div class="lbl">Top speed ever</div><div class="val" id="t-record">–</div></div>
+          <div><div class="lbl">Driving score</div><div class="val" id="t-score">–</div></div>
         </div>
+        <div class="idlenudge" id="idlenudge" hidden></div>
         <div class="note" id="t-note"></div>
       </div>
     </div>
+    <div class="tilebar"><span class="muted small">Readings</span><button class="btn ghost" id="edittiles">Customize</button></div>
+    <div class="card" id="tilecfg" hidden></div>
     <div class="tiles" id="tiles"></div>
     <div class="card">
       <div class="card-head"><h3 id="charttitle">Last 5 minutes</h3><span class="muted" id="histnote"></span></div>
@@ -68,6 +75,25 @@
       <div class="card-head"><h3>Every live reading</h3><span class="muted">All values the engine computer reports, refreshed continuously</span></div>
       <div class="scrollx"><table class="tbl" id="alltbl"></table></div>
     </div>
+  </section>
+
+  <!-- DRIVE: large, glanceable dash screen -->
+  <section id="tab-drive" class="tab" hidden>
+    <div class="hud">
+      <div class="hud-main card">
+        <div class="hud-speed"><span id="d-speed">–</span><small>km/h</small></div>
+        <div class="rpmbar" aria-hidden="true"><i id="d-rpmbar"></i><span class="redzone"></span></div>
+        <div class="hud-sub"><span id="d-rpm">– rpm</span><span id="d-fuel"></span></div>
+      </div>
+      <div class="hud-side">
+        <div class="hud-box card"><div class="lbl">Gear</div><div class="hud-gear" id="d-gear">–</div><div class="ecohint" id="d-hint"></div></div>
+        <div class="hud-box card" id="d-coolbox"><div class="lbl">Coolant</div><div class="hud-val" id="d-cool">–</div><div class="lbl" id="d-cool2"></div></div>
+        <div class="hud-box card"><div class="lbl">This trip</div><div class="hud-val" id="d-trip">–</div><div class="lbl" id="d-trip2"></div></div>
+        <div class="hud-box card"><div class="lbl">Mileage now</div><div class="hud-val" id="d-kmpl">–</div><div class="lbl" id="d-kmpl2"></div></div>
+      </div>
+    </div>
+    <div class="idlenudge" id="d-idle" hidden></div>
+    <div class="row"><button class="btn ghost" id="d-full">Full screen</button></div>
   </section>
 
   <!-- TRIPS -->
@@ -92,7 +118,9 @@
           <label>₹ per litre <input id="price" type="text" inputmode="decimal" autocomplete="off"></label>
           <button class="btn">Save</button>
         </form>
-        <p class="muted small">Trip costs use the price at the time of the trip.</p>
+        <div class="row"><label class="check"><input type="checkbox" id="autoprice"> Update daily (Chennai petrol)</label>
+          <button class="btn ghost" id="pricenow" type="button">Get today's price</button></div>
+        <p class="muted small">Trip costs use the price at the time of the trip. Typing a price turns daily updates off.</p>
       </div>
       <div class="card">
         <h3>Fill-up (improves accuracy)</h3>
@@ -114,6 +142,10 @@
     <div class="card">
       <div class="card-head"><h3>Checks</h3><span class="muted" id="h-data"></span></div>
       <div class="scrollx"><table class="tbl" id="h-checks"></table></div>
+    </div>
+    <div class="card" id="leancard">
+      <div class="card-head"><h3>Lean test: vacuum leak or air flow sensor?</h3><span class="muted" id="lt-last"></span></div>
+      <div id="lt-body"></div>
     </div>
     <div class="grid two">
       <div class="card"><h3>Emission self-tests (readiness)</h3><div id="h-mon"></div></div>
@@ -163,6 +195,14 @@
       <div class="card"><h3>Event log</h3><div class="scrollbox"><table class="tbl" id="c-log"></table></div></div>
       <div class="card"><h3>Scanner port</h3>
         <form class="row" id="portform"><input id="port" class="mono" type="text" autocomplete="off" spellcheck="false"><button class="btn">Save</button></form>
+        <h3 class="mt">Backup and sync</h3>
+        <p class="small muted">Download an encrypted backup of trips, readings and fill-ups. Restoring merges it in: trips already here are kept and new ones are added, so the same file also moves trips between the tablet and the Mac.</p>
+        <div class="row"><label>Backup password <input id="bk-pass" type="password" autocomplete="new-password" placeholder="at least 6 characters"></label></div>
+        <div class="row"><button class="btn" id="bk-save" type="button">Download encrypted backup</button>
+          <label class="btn ghost filebtn">Restore or merge a backup<input id="bk-file" type="file" accept=".sx4backup,.json,application/json" hidden></label></div>
+        <h3 class="mt">Alerts</h3>
+        <p class="small muted">The dashboard warns with a banner, a sound and a vibration (tablet) for overheating, charging faults, new fault codes, over-revving and very lean fuel trims. Overheating keeps sounding until you tap OK.</p>
+        <div class="row"><button class="btn ghost" id="testsound">Test alert sound</button></div>
         <h3 class="mt">If it keeps disconnecting</h3>
         <ul class="small" id="c-tips">
           <li>The port <code>bridge</code> uses the OBD Bridge app, which talks to the scanner directly and is the most reliable on this Mac. <code>/dev/cu.OBDII</code> and <code>tcp://host:35000</code> (Wi-Fi scanners) also work.</li>
@@ -177,6 +217,7 @@
 </main>
 <div class="toast" id="toast" hidden></div>
 <script src="local.js"></script>
+<script src="rules.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

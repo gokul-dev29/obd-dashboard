@@ -36,7 +36,7 @@ function setHTML(el, html) { if (typeof el === "string") el = $(el); if (el && e
 let tab = "live";
 function route() {
   tab = (location.hash || "#live").slice(1);
-  if (!["live", "trips", "health", "hidden", "connection"].includes(tab)) tab = "live";
+  if (!["live", "drive", "trips", "health", "hidden", "connection"].includes(tab)) tab = "live";
   document.querySelectorAll(".tab").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   refreshTab(true);
@@ -75,11 +75,16 @@ function prep(canvas) {
   return [g, w, h];
 }
 function lineChart(canvas, series, opt = {}) {
+  // series: [{pts: [[x, y]], color, axis: "right"?, name?, unit?, dp?}]; right-axis series get their own scale
   const [g, w, h] = prep(canvas);
-  const pad = { l: 38, r: 8, t: 8, b: 18 };
+  const hasRight = series.some((s) => s.axis === "right");
+  const pad = { l: 38, r: hasRight ? 42 : 8, t: 8, b: 18 };
   const xs = series.flatMap((s) => s.pts.map((p) => p[0]));
   const inX = (x) => (opt.x0 == null || x >= opt.x0) && (opt.x1 == null || x <= opt.x1);
-  const ys = series.flatMap((s) => s.pts.filter((p) => inX(p[0])).map((p) => p[1])).filter((v) => v != null);
+  const yv = (list) => list.flatMap((s) => s.pts.filter((p) => inX(p[0])).map((p) => p[1])).filter((v) => v != null);
+  let leftS = series.filter((s) => s.axis !== "right"), rightS = series.filter((s) => s.axis === "right");
+  if (!yv(leftS).length && rightS.length) { leftS = rightS; rightS = []; }
+  const ys = yv(leftS);
   canvas._ch = { series, opt };
   g.font = "10.5px -apple-system, sans-serif"; g.fillStyle = css("--muted");
   if (!xs.length || !ys.length) { g.fillText("No data yet", pad.l, h / 2); return; }
@@ -91,25 +96,37 @@ function lineChart(canvas, series, opt = {}) {
   if (opt.minSpan && y1 - y0 < opt.minSpan) { const mid = opt.zero && y0 >= 0 ? opt.minSpan / 2 : (y0 + y1) / 2; y0 = mid - opt.minSpan / 2; y1 = mid + opt.minSpan / 2; }
   const X = (v) => pad.l + ((v - x0) / (x1 - x0)) * (w - pad.l - pad.r);
   const Y = (v) => pad.t + (1 - (v - y0) / (y1 - y0)) * (h - pad.t - pad.b);
+  let Yr = Y, r0 = y0, r1 = y1;
+  const rys = yv(rightS);
+  if (rys.length) {
+    r0 = Math.min(...rys); r1 = Math.max(...rys); const sp = (r1 - r0) || Math.abs(r1) || 1; r0 -= sp * 0.08; r1 += sp * 0.08;
+    if (rys.every((v) => v >= 0)) r0 = Math.max(r0, 0);
+    Yr = (v) => pad.t + (1 - (v - r0) / (r1 - r0)) * (h - pad.t - pad.b);
+  }
+  const lab = (v, span) => (Math.abs(span) < 5 ? v.toFixed(2) : Math.round(v).toLocaleString("en-IN"));
   g.strokeStyle = css("--line"); g.lineWidth = 1;
   for (let i = 0; i <= 3; i++) {
     const v = y0 + ((y1 - y0) * i) / 3, y = Math.round(Y(v)) + 0.5;
     g.beginPath(); g.moveTo(pad.l, y); g.lineTo(w - pad.r, y); g.stroke();
-    g.fillText(Math.abs(y1 - y0) < 5 ? v.toFixed(2) : Math.round(v).toLocaleString("en-IN"), 2, y + 3);
+    g.fillStyle = leftS !== series && rightS.length ? leftS[0].color : css("--muted");
+    g.fillText(lab(v, y1 - y0), 2, y + 3);
+    if (rys.length) { const rv = r0 + ((r1 - r0) * i) / 3, t = lab(rv, r1 - r0); g.fillStyle = rightS[0].color; g.fillText(t, w - g.measureText(t).width - 2, y + 3); }
   }
+  g.fillStyle = css("--muted");
   if (opt.band) { g.fillStyle = css("--ok-bg"); g.fillRect(pad.l, Y(opt.band[1]), w - pad.l - pad.r, Y(opt.band[0]) - Y(opt.band[1])); }
   if (opt.xlabels) { g.fillStyle = css("--muted"); g.fillText(opt.xlabels[0], pad.l, h - 4); const tw = g.measureText(opt.xlabels[1]).width; g.fillText(opt.xlabels[1], w - pad.r - tw, h - 4); }
   series.forEach((s) => {
-    g.strokeStyle = s.color; g.lineWidth = 1.8; g.lineJoin = "round"; g.beginPath();
+    const YY = s.axis === "right" && rys.length ? Yr : Y;
+    g.strokeStyle = s.color; g.lineWidth = 1.8; g.lineJoin = "round"; g.setLineDash(s.dash || []); g.beginPath();
     let pen = false, last = null;
     s.pts.forEach(([x, y]) => {
       if (y == null || (last != null && x - last > (opt.gap || 6))) { pen = false; }
       if (y == null) return;
-      pen ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)); pen = true; last = x;
+      pen ? g.lineTo(X(x), YY(y)) : g.moveTo(X(x), YY(y)); pen = true; last = x;
     });
-    g.stroke();
+    g.stroke(); g.setLineDash([]);
   });
-  Object.assign(canvas._ch, { x0, x1, y0, y1, pad, w, h, X, Y });
+  Object.assign(canvas._ch, { x0, x1, y0, y1, pad, w, h, X, Y, Yr: rys.length ? Yr : Y });
   if (canvas._sel) {                          // drag-to-zoom selection in the pop-up
     const [a, b] = canvas._sel.map((v) => Math.max(pad.l, Math.min(w - pad.r, v)));
     g.fillStyle = css("--info-bg"); g.globalAlpha = 0.6; g.fillRect(Math.min(a, b), pad.t, Math.abs(b - a), h - pad.t - pad.b); g.globalAlpha = 1;
@@ -127,14 +144,16 @@ function drawCursor(g, canvas, ts) {
   const c = canvas._ch, o = c.opt;
   const rows = c.series.map((s, i) => [s, nearest(s.pts, ts), (o.names || [])[i]]).filter((r) => r[1]);
   if (!rows.length) return;
-  const x = c.X(rows[0][1][0]);
+  const x = c.X(rows[0][1][0]), fx = o.fmtX || fmtT;
   g.strokeStyle = css("--muted"); g.lineWidth = 1; g.setLineDash([3, 3]);
   g.beginPath(); g.moveTo(Math.round(x) + 0.5, c.pad.t); g.lineTo(Math.round(x) + 0.5, c.h - c.pad.b); g.stroke(); g.setLineDash([]);
-  const lines = [fmtT(rows[0][1][0])];
+  const lines = [fx(rows[0][1][0])];
   rows.forEach(([s, p, name]) => {
-    g.fillStyle = s.color; g.beginPath(); g.arc(c.X(p[0]), c.Y(p[1]), 4, 0, Math.PI * 2); g.fill();
+    const YY = s.axis === "right" ? c.Yr : c.Y;
+    g.fillStyle = s.color; g.beginPath(); g.arc(c.X(p[0]), YY(p[1]), 4, 0, Math.PI * 2); g.fill();
     g.strokeStyle = css("--surface"); g.lineWidth = 1.5; g.stroke();
-    lines.push((name ? name + ": " : "") + fmtVal(p[1], o));
+    name = s.name || name;
+    lines.push((name ? name + ": " : "") + fmtVal(p[1], { ...o, unit: s.unit ?? o.unit, dp: s.dp ?? o.dp }));
   });
   g.font = "600 11.5px -apple-system, sans-serif";
   const bw = Math.max(...lines.map((l) => g.measureText(l).width)) + 16, bh = lines.length * 15 + 8;
@@ -173,6 +192,10 @@ function openChartModal(ch) {
         <button class="btn ghost" id="cm-min">Lowest</button>
         <button class="btn ghost" id="cm-reset">Show all</button>
       </div>
+      <div class="row cm-ctrl2" id="cm-ctrl2">
+        <label>Add a second signal <select id="cm-overlay" class="sel"></select></label>
+        <label id="cm-cmp-wrap">Compare with another trip <select id="cm-compare" class="sel"></select></label>
+      </div>
       <div class="cm-stats" id="cm-stats"></div>
       <p class="small muted">Drag across the chart to zoom into that stretch. Tap or hover to read a value; ◀ ▶ (or the arrow keys) step through readings.</p></div>`;
     document.body.appendChild(m);
@@ -184,6 +207,12 @@ function openChartModal(ch) {
     $("cm-max").onclick = () => cmExtreme(1);
     $("cm-min").onclick = () => cmExtreme(-1);
     $("cm-reset").onclick = () => { CM.x0 = CM.full[0]; CM.x1 = CM.full[1]; cmDraw(); };
+    $("cm-overlay").onchange = () => { CM.overlay = $("cm-overlay").value || null; if (CM.overlay) { CM.compare = null; $("cm-compare").value = ""; } cmBuild(); };
+    $("cm-compare").onchange = async () => {
+      const id = $("cm-compare").value; CM.compare = null;
+      if (id) { try { CM.compare = { id: +id, ...(await api("/api/trip?id=" + id)) }; } catch (e) { toast(e.message); } CM.overlay = null; $("cm-overlay").value = ""; }
+      cmBuild();
+    };
     const tsAt = (e) => { const c = cv._ch, r = cv.getBoundingClientRect(); return c.x0 + ((e.clientX - r.left - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0); };
     let drag = null;
     cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); drag = { x: e.clientX - r.left, ts: tsAt(e) }; });
@@ -209,34 +238,72 @@ function openChartModal(ch) {
       if (e.key === "ArrowRight") { e.preventDefault(); cmStep(1); }
     });
   }
-  const series = ch.series.map((s) => ({ ...s, pts: s.pts.slice() }));
-  const xs = series.flatMap((s) => s.pts.filter((p) => p[1] != null).map((p) => p[0]));
   const o = { ...ch.opt }; delete o.xlabels;
-  CM = { series, opt: o, full: [Math.min(...xs), Math.max(...xs)] };
-  CM.x0 = CM.full[0]; CM.x1 = CM.full[1];
+  CM = { base: ch.series.map((x) => ({ ...x, pts: x.pts.slice() })), opt: o, src: o.src || null, overlay: null, compare: null };
   setText("cm-title", (o.title || "Chart") + (o.unit ? ` (${o.unit})` : ""));
+  // second-signal choices: everything recorded alongside this chart
+  const rows = CM.src ? CM.src.rows : [];
+  const opts = Object.entries(SIGNALS).filter(([k]) => k !== (CM.src && CM.src.key) && rows.some((r) => r[k] != null));
+  $("cm-overlay").innerHTML = `<option value="">None</option>` + opts.map(([k, d]) => `<option value="${k}">${esc(d.t)}</option>`).join("");
+  $("cm-ctrl2").hidden = !opts.length;
+  $("cm-compare").innerHTML = `<option value="">None</option>`;
+  $("cm-cmp-wrap").hidden = true;
+  if (CM.src && SIGNALS[CM.src.key]) api("/api/trips").then((T) => {
+    const list = T.trips.filter((t) => t.id !== CM.src.tripId && t.distance_km > 0.3).slice(0, 30);
+    $("cm-compare").innerHTML = `<option value="">None</option>` + list.map((t) => `<option value="${t.id}">${esc(when(t.start))} · ${num(t.distance_km, 1)} km</option>`).join("");
+    $("cm-cmp-wrap").hidden = !list.length;
+  }).catch(() => {});
   m.hidden = false; document.body.style.overflow = "hidden";
   $("cm-canvas")._cur = null;
-  requestAnimationFrame(cmDraw);
+  cmBuild();
   $("cm-close").focus();
+}
+const SIGNALS = {
+  speed: { t: "Speed", u: "km/h", dp: 0 }, rpm: { t: "Engine speed", u: "rpm", dp: 0 }, coolant: { t: "Coolant", u: "°C", dp: 0 },
+  fuel_lph: { t: "Fuel flow", u: "L/h", dp: 2 }, stft: { t: "Short term fuel trim", u: "%", dp: 1 }, ltft: { t: "Long term fuel trim", u: "%", dp: 1 },
+  o2s1: { t: "Front O2 sensor", u: "V", dp: 2 }, o2s2: { t: "Rear O2 sensor", u: "V", dp: 2 }, load: { t: "Engine load", u: "%", dp: 0 },
+  throttle: { t: "Throttle", u: "%", dp: 0 }, maf: { t: "Air flow", u: "g/s", dp: 1 }, map: { t: "Manifold pressure", u: "kPa", dp: 0 },
+  timing: { t: "Ignition advance", u: "°", dp: 1 }, iat: { t: "Intake air", u: "°C", dp: 0 }, volt: { t: "Battery", u: "V", dp: 1 }, gear: { t: "Gear", u: "", dp: 0 },
+};
+const fmtEl = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+function cmBuild() {
+  let series = CM.base.map((x) => ({ ...x }));
+  const o = { ...CM.opt, fmtX: null };
+  if (CM.compare && CM.src) {
+    // both trips from their own start: x is seconds since the trip began
+    const k = CM.src.key, a0 = CM.src.rows.length ? CM.src.rows[0].ts : 0, other = CM.compare.samples || [], b0 = other.length ? other[0].ts : 0;
+    series = [{ pts: CM.src.rows.map((r) => [r.ts - a0, r[k]]), color: css("--accent"), name: "This trip" },
+      { pts: other.map((r) => [r.ts - b0, r[k]]), color: css("--series2"), name: "Trip on " + when(CM.compare.trip.start), dash: [5, 4] }];
+    o.fmtX = (x) => "+" + fmtEl(x) + " min"; o.gap = 30;
+  } else if (CM.overlay && CM.src) {
+    const d = SIGNALS[CM.overlay];
+    series.push({ pts: CM.src.rows.map((r) => [r.ts, r[CM.overlay]]), color: css("--series2"), axis: "right", name: d.t, unit: d.u, dp: d.dp });
+    if (series.length === 2 && !series[0].name) series[0].name = CM.opt.title;
+  }
+  CM.series = series;
+  const xs = series.flatMap((x) => x.pts.filter((p) => p[1] != null).map((p) => p[0]));
+  CM.full = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 1];
+  CM.x0 = CM.full[0]; CM.x1 = CM.full[1]; CM.view = o;
+  $("cm-canvas")._cur = null;
+  requestAnimationFrame(cmDraw);
 }
 function closeChartModal() { const m = $("chartmodal"); if (m) m.hidden = true; document.body.style.overflow = ""; }
 function cmDraw() {
-  const cv = $("cm-canvas");
-  lineChart(cv, CM.series, { ...CM.opt, x0: CM.x0, x1: CM.x1, xlabels: [fmtT(CM.x0), fmtT(CM.x1)], gap: Math.max(CM.opt.gap || 6, 6) });
+  const cv = $("cm-canvas"), o = CM.view || CM.opt, fx = o.fmtX || fmtT;
+  lineChart(cv, CM.series, { ...o, x0: CM.x0, x1: CM.x1, xlabels: [fx(CM.x0), fx(CM.x1)], gap: Math.max(o.gap || 6, 6) });
   cmStats();
 }
 function cmVisible(s) { return s.pts.filter((p) => p[1] != null && p[0] >= CM.x0 && p[0] <= CM.x1); }
 function cmStats() {
-  const o = CM.opt, cv = $("cm-canvas");
+  const o = CM.view || CM.opt, cv = $("cm-canvas"), fx = o.fmtX || fmtT;
   let html = CM.series.map((s, i) => {
     const v = cmVisible(s); if (!v.length) return "";
     let lo = v[0], hi = v[0], sum = 0; for (const p of v) { if (p[1] < lo[1]) lo = p; if (p[1] > hi[1]) hi = p; sum += p[1]; }
-    const name = (o.names || [])[i];
-    return `<div><span class="sw" style="background:${s.color}"></span>${name ? esc(name) + ": " : ""}lowest <b>${esc(fmtVal(lo[1], o))}</b> at ${fmtT(lo[0])}, highest <b>${esc(fmtVal(hi[1], o))}</b> at ${fmtT(hi[0])}, average <b>${esc(fmtVal(sum / v.length, o))}</b></div>`;
+    const name = s.name || (o.names || [])[i], so = { ...o, unit: s.unit ?? o.unit, dp: s.dp ?? o.dp };
+    return `<div><span class="sw" style="background:${s.color}"></span>${name ? esc(name) + ": " : ""}lowest <b>${esc(fmtVal(lo[1], so))}</b> at ${fx(lo[0])}, highest <b>${esc(fmtVal(hi[1], so))}</b> at ${fx(hi[0])}, average <b>${esc(fmtVal(sum / v.length, so))}</b></div>`;
   }).join("");
   const span = CM.x1 - CM.x0;
-  html += `<div class="muted">Showing ${fmtT(CM.x0)} to ${fmtT(CM.x1)} (${dur(span)})${span < CM.full[1] - CM.full[0] - 1 ? ", zoomed" : ""}</div>`;
+  html += `<div class="muted">Showing ${fx(CM.x0)} to ${fx(CM.x1)} (${dur(span)})${span < CM.full[1] - CM.full[0] - 1 ? ", zoomed" : ""}</div>`;
   setHTML("cm-stats", html);
 }
 function cmStep(dir) {
@@ -316,12 +383,14 @@ function renderLive() {
   gauge($("g-rpm"), v("rpm"), 7000, "rpm", [0, 2000, 4000, 6000], 6200);
   setText("gear", D.gear || "–");
   setText("gearnote", D.gear_note || "");
-  const tiles = $("tiles");
-  if (!tiles.childElementCount) tiles.innerHTML = TILES.map(tileHTML).join("");
+  const hint = shiftHint(L, D); $("ecohint").hidden = !hint; setText("ecohint", hint);
+  const nudge = idleNudge(L, D); $("idlenudge").hidden = !nudge; setText("idlenudge", nudge);
+  const tiles = $("tiles"), cfg = tileCfg();
+  if (!tiles.childElementCount) tiles.innerHTML = cfg.order.map((k) => tileHTML(TILES.find((d) => d.k === k))).join("");
   const extra = { _volt: S.voltage, _lph: D.fuel_lph, _kmpl: D.inst_kmpl, _cpk: D.cost_per_km };
   TILES.forEach((d) => {
     const has = d.k.startsWith("_") || L[d.k];
-    $("tile-" + d.k).hidden = !has || (d.k === "_kmpl" && false);
+    $("tile-" + d.k).hidden = !has || cfg.hidden.has(d.k);
     if (!has) return;
     const val = d.k.startsWith("_") ? extra[d.k] : v(d.k);
     $("tile-" + d.k).classList.toggle("stale", val == null);
@@ -353,9 +422,58 @@ function renderLive() {
   setText("t-avg", t && hrs > 0.005 ? num(t.distance_km / hrs) + " km/h" : "–");
   const rec = S.record;
   setText("t-record", rec && rec.max_speed ? num(rec.max_speed) + " km/h" : "–");
+  setText("t-score", scoreText(tripScore(t)));
   setText("t-note", t ? `Trip started ${when(t.start)}. Petrol at ${inr(S.settings.fuel_price, 2)}/L. Fuel from ${D.fuel_method || "air flow"}.` : "A trip starts when the engine starts.");
   renderAllTable();
 }
+function renderDrive() {
+  if (!S) return;
+  const L = S.live, D = S.derived || {}, v = (k) => (L[k] && !L[k].stale ? L[k].value : null), t = S.trip;
+  const rpm = v("rpm"), cool = v("coolant"), redline = 6200, max = 7000;
+  setText("d-speed", v("speed") ?? "–");
+  setText("d-rpm", rpm == null ? "– rpm" : num(rpm) + " rpm");
+  setText("d-fuel", D.fuel_lph != null ? num(D.fuel_lph, 1) + " L/h" : "");
+  const bar = $("d-rpmbar"); bar.style.width = Math.min(100, ((rpm || 0) / max) * 100) + "%"; bar.className = (rpm || 0) >= redline ? "hi" : "";
+  setText("d-gear", D.gear || "–");
+  setText("d-hint", shiftHint(L, D) || (D.gear ? "" : D.gear_note || ""));
+  setText("d-cool", cool == null ? "–" : cool + " °C");
+  setText("d-cool2", cool == null ? "" : cool >= 105 ? "Overheating" : cool >= 101 ? "Running hot" : cool < 80 ? "Warming up" : "Normal");
+  $("d-coolbox").classList.toggle("hot", cool != null && cool >= 101);
+  setText("d-trip", t ? num(t.distance_km, 1) + " km" : "–");
+  setText("d-trip2", t ? `${inr(t.cost)} · ${dur(t.end - t.start)}` : "Starts with the engine");
+  setText("d-kmpl", D.inst_kmpl ? num(D.inst_kmpl, 1) + " km/l" : "–");
+  setText("d-kmpl2", t && t.kmpl ? `Trip ${num(t.kmpl, 1)} km/l` : "");
+  const nudge = idleNudge(L, D); $("d-idle").hidden = !nudge; setText("d-idle", nudge);
+}
+$("d-full").onclick = () => {
+  const el = document.documentElement;
+  if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen().catch(() => toast("Full screen is not available here"));
+};
+/* tiles: the owner chooses which readings show and in what order (saved on this device) */
+function tileCfg() {
+  const c = lsGet("sx4.tiles", null), keys = TILES.map((d) => d.k);
+  const order = c && Array.isArray(c.order) ? c.order.filter((k) => keys.includes(k)).concat(keys.filter((k) => !c.order.includes(k))) : keys;
+  return { order, hidden: new Set((c && c.hidden) || []) };
+}
+function saveTileCfg(cfg) { lsSet("sx4.tiles", { order: cfg.order, hidden: [...cfg.hidden] }); $("tiles").innerHTML = ""; renderTileCfg(); if (S) renderLive(); }
+function renderTileCfg() {
+  const cfg = tileCfg(), name = (k) => TILES.find((d) => d.k === k).t;
+  $("tilecfg").innerHTML = `<div class="card-head"><h3>Choose readings</h3><span class="row" style="margin:0"><button class="btn ghost" id="tc-reset">Reset</button><button class="btn" id="tc-done">Done</button></span></div>
+    <div class="cfggrid">${cfg.order.map((k, i) => `<div class="cfgrow"><label><input type="checkbox" data-k="${k}" ${cfg.hidden.has(k) ? "" : "checked"}> ${esc(name(k))}</label>
+    <button class="btn ghost" data-up="${i}" aria-label="Move ${esc(name(k))} up" ${i ? "" : "disabled"}>▲</button><button class="btn ghost" data-down="${i}" aria-label="Move ${esc(name(k))} down" ${i < cfg.order.length - 1 ? "" : "disabled"}>▼</button></div>`).join("")}</div>`;
+  $("tc-done").onclick = () => ($("tilecfg").hidden = true);
+  $("tc-reset").onclick = () => { lsSet("sx4.tiles", null); $("tiles").innerHTML = ""; renderTileCfg(); if (S) renderLive(); };
+}
+$("tilecfg").addEventListener("change", (e) => {
+  const k = e.target.dataset.k; if (!k) return;
+  const cfg = tileCfg(); e.target.checked ? cfg.hidden.delete(k) : cfg.hidden.add(k); saveTileCfg(cfg);
+});
+$("tilecfg").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-up],button[data-down]"); if (!b) return;
+  const cfg = tileCfg(), i = +(b.dataset.up ?? b.dataset.down), j = b.dataset.up != null ? i - 1 : i + 1;
+  [cfg.order[i], cfg.order[j]] = [cfg.order[j], cfg.order[i]]; saveTileCfg(cfg);
+});
+$("edittiles").onclick = () => { const p = $("tilecfg"); p.hidden = !p.hidden; if (!p.hidden) renderTileCfg(); };
 function renderAllTable() {
   const L = S.live;
   const rows = Object.keys(L).sort((a, b) => (L[a].pid + a).localeCompare(L[b].pid + b)).map((k) => {
@@ -412,11 +530,11 @@ async function renderHistory() {
     cv.parentElement.hidden = !has && H.length > 0;
     const opt = { ...opt0, min: c.min, max: c.max, zero: c.zero, band: c.band, minSpan: c.span };
     if (c.trims) {
-      lineChart(cv, [{ pts: H.map((p) => [p.ts, p.stft]), color: css("--accent") }, { pts: H.map((p) => [p.ts, p.ltft]), color: css("--series2") }], { ...opt, zero: true, title: c.t, unit: c.u, dp: 1, names: ["Short term", "Long term"] });
+      lineChart(cv, [{ pts: H.map((p) => [p.ts, p.stft]), color: css("--accent") }, { pts: H.map((p) => [p.ts, p.ltft]), color: css("--series2") }], { ...opt, zero: true, title: c.t, unit: c.u, dp: 1, names: ["Short term", "Long term"], src: { rows: H, key: "trims", tripId: chartSrc === "live" ? null : chartSrc } });
       interactive(cv);
       const l = H[H.length - 1]; setText("cl-trims", l ? `${num(l.stft, 1)} / ${num(l.ltft, 1)} %` : "");
     } else {
-      lineChart(cv, [{ pts: H.map((p) => [p.ts, p[c.k]]), color: css(c.c) }], { ...opt, title: c.t, unit: c.u, dp: c.u === "V" || c.u === "L/h" ? 2 : 0 });
+      lineChart(cv, [{ pts: H.map((p) => [p.ts, p[c.k]]), color: css(c.c) }], { ...opt, title: c.t, unit: c.u, dp: c.u === "V" || c.u === "L/h" ? 2 : 0, src: { rows: H, key: c.k, tripId: chartSrc === "live" ? null : chartSrc } });
       interactive(cv);
       let l = H.length ? H[H.length - 1][c.k] : null;
       if (chartSrc !== "live" && c.k === "speed") l = Math.max(0, ...H.map((p) => p.speed || 0));
@@ -461,9 +579,10 @@ async function renderTrips() {
   setText("pricenote", st.fuel_price ? `Petrol ${inr(st.fuel_price, 2)}/L` : "");
   setText("pricesrc", st.fuel_price ? `Now ${inr(st.fuel_price, 2)} per litre. Source: ${st.fuel_price_note || ""}.` : "");
   if (document.activeElement !== $("price") && st.fuel_price) $("price").value = st.fuel_price;
+  if (document.activeElement !== $("autoprice")) $("autoprice").checked = !!st.auto_price;
   setText("fillinfo", st.fuel_factor ? `Fuel correction factor: ${num(st.fuel_factor, 3)} (1.000 means no correction yet).` : "");
-  const rows = T.trips.map((t) => `<tr data-id="${t.id}" class="${t.id === selTrip ? "sel" : ""}"><td>${when(t.start)}${t.open ? ' <span class="chip v-ok">now</span>' : ""}</td><td class="num">${num(t.distance_km, 1)} km</td><td class="num">${num(t.fuel_l, 2)} L</td><td class="num">${t.kmpl ? num(t.kmpl, 1) : "–"}</td><td class="num">${inr(t.cost)}</td></tr>`);
-  setHTML("triptbl", `<thead><tr><th>Started</th><th class="num">Distance</th><th class="num">Fuel</th><th class="num">km/l</th><th class="num">Cost</th></tr></thead><tbody>${rows.join("") || '<tr><td colspan="5" class="muted">No trips yet. A trip is logged each time you drive with the app running.</td></tr>'}</tbody>`);
+  const rows = T.trips.map((t) => `<tr data-id="${t.id}" class="${t.id === selTrip ? "sel" : ""}"><td>${when(t.start)}${t.open ? ' <span class="chip v-ok">now</span>' : ""}</td><td class="num">${num(t.distance_km, 1)} km</td><td class="num">${num(t.fuel_l, 2)} L</td><td class="num">${t.kmpl ? num(t.kmpl, 1) : "–"}</td><td class="num">${inr(t.cost)}</td><td class="num score">${tripScore(t) ? tripScore(t).score : "–"}</td></tr>`);
+  setHTML("triptbl", `<thead><tr><th>Started</th><th class="num">Distance</th><th class="num">Fuel</th><th class="num">km/l</th><th class="num">Cost</th><th class="num">Score</th></tr></thead><tbody>${rows.join("") || '<tr><td colspan="6" class="muted">No trips yet. A trip is logged each time you drive with the app running.</td></tr>'}</tbody>`);
   if (selTrip) showTrip(selTrip, true);
 }
 async function showTrip(id, quiet) {
@@ -484,13 +603,14 @@ async function showTrip(id, quiet) {
     <dt>Idling</dt><dd>${dur(t.idle_s)}, ${num(t.idle_fuel_l, 2)} L (${inr((t.idle_fuel_l || 0) * t.fuel_price)})</dd>
     <dt>Hottest coolant</dt><dd>${t.max_coolant != null ? num(t.max_coolant) + " °C" : "–"}</dd>
     <dt>Hard acceleration</dt><dd>${t.harsh_accel}</dd><dt>Hard braking</dt><dd>${t.harsh_brake}</dd><dt>Over 5,500 rpm</dt><dd>${t.over_rev}</dd>
+    <dt>Driving score</dt><dd>${(() => { const sc = tripScore(t); return sc ? esc(scoreText(sc)) + Object.entries(sc.parts).filter(([, v]) => v >= 1).map(([k, v]) => ` · ${esc(k)} −${Math.round(v)}`).join("") : "–"; })()}</dd>
     <dt>Petrol price</dt><dd>${inr(t.fuel_price, 2)}/L</dd><dt>Fuel method</dt><dd>${esc(t.method || "")}</dd></dl>
     <div class="chartbox mt"><div class="lbl"><span>Speed</span></div><canvas class="chart" id="tc-speed"></canvas></div>
     <div class="chartbox mt"><div class="lbl"><span>Engine speed</span></div><canvas class="chart" id="tc-rpm"></canvas></div>`;
   if (!quiet || box._id !== id) { box.innerHTML = html; box._id = id; }
   const lab = samples.length ? [new Date(samples[0].ts * 1000).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }), new Date(samples[samples.length - 1].ts * 1000).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })] : null;
-  lineChart($("tc-speed"), [{ pts: samples.map((p) => [p.ts, p.speed]), color: css("--accent") }], { zero: true, xlabels: lab, gap: 30, title: "Speed", unit: "km/h", dp: 0 });
-  lineChart($("tc-rpm"), [{ pts: samples.map((p) => [p.ts, p.rpm]), color: css("--accent") }], { zero: true, xlabels: lab, gap: 30, title: "Engine speed", unit: "rpm", dp: 0 });
+  lineChart($("tc-speed"), [{ pts: samples.map((p) => [p.ts, p.speed]), color: css("--accent") }], { zero: true, xlabels: lab, gap: 30, title: "Speed", unit: "km/h", dp: 0, src: { rows: samples, key: "speed", tripId: id } });
+  lineChart($("tc-rpm"), [{ pts: samples.map((p) => [p.ts, p.rpm]), color: css("--accent") }], { zero: true, xlabels: lab, gap: 30, title: "Engine speed", unit: "rpm", dp: 0, src: { rows: samples, key: "rpm", tripId: id } });
   interactive($("tc-speed")); interactive($("tc-rpm"));
 }
 $("triptbl").addEventListener("click", (e) => { const r = e.target.closest("tr[data-id]"); if (r) showTrip(+r.dataset.id); });
@@ -498,6 +618,8 @@ $("priceform").addEventListener("submit", async (e) => {
   e.preventDefault();
   try { await api("/api/settings", { fuel_price: $("price").value }); toast("Fuel price saved"); $("price").blur(); poll(); renderTrips(); } catch (err) { toast(err.message); }
 });
+$("autoprice").onchange = async (e) => { try { await api("/api/settings", { auto_price: e.target.checked }); if (e.target.checked) await api("/api/price/refresh", {}); await poll(); renderTrips(); toast(e.target.checked ? "Daily price updates on" : "Daily price updates off"); } catch (err) { toast(err.message); } };
+$("pricenow").onclick = async () => { try { const s2 = await api("/api/price/refresh", {}); await poll(); renderTrips(); toast(`Petrol ${inr(s2.fuel_price, 2)} per litre (${s2.price_date})`); } catch (err) { toast(err.message); } };
 $("fillform").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
@@ -530,6 +652,150 @@ async function renderHealth() {
   const fk = Object.keys(F).filter((k) => k !== "dtc");
   setHTML("h-freeze", fk.length ? `<dl class="kv">${F.dtc ? `<dt>Caused by</dt><dd><b>${esc(F.dtc)}</b></dd>` : ""}${fk.map((k) => `<dt>${esc(F[k].name)}</dt><dd>${esc(F[k].value)} ${esc(F[k].unit)}</dd>`).join("")}</dl>` : '<p class="muted">No freeze frame stored.</p>');
   setHTML("h-notes", H.notes.map((n) => `<li>${esc(n)}</li>`).join(""));
+  renderLean();
+}
+
+/* ---------- eco tips: shift hint, idling cost, driving score ---------- */
+let TBL = null;
+fetch("obd-tables.json", { cache: "no-cache" }).then((r) => r.json()).then((t) => (TBL = t)).catch(() => {});
+function shiftHint(L, D) {
+  const v = (k) => (L[k] && !L[k].stale ? L[k].value : null);
+  return shiftAdvice(D.gear, v("rpm"), v("throttle"), v("speed"), TBL && TBL.profile.gear_ratios);
+}
+const IDLE = { since: null };
+function idleNudge(L, D) {
+  const v = (k) => (L[k] && !L[k].stale ? L[k].value : null), t = Date.now() / 1000;
+  if (S.state === "live" && (v("speed") ?? 1) === 0 && (v("rpm") || 0) > 300) {
+    if (IDLE.since == null) IDLE.since = t;
+    const secs = t - IDLE.since;
+    if (secs >= 60) {
+      const cost = (D.fuel_lph || 0.8) * secs / 3600 * (S.settings.fuel_price || 0);
+      return `Idling ${dur(secs)}: ${inr(cost, 2)} so far. Switch off if you will wait more than a minute.`;
+    }
+  } else IDLE.since = null;
+  return "";
+}
+const scoreText = (sc) => (sc == null ? "–" : `${sc.score}${sc.score >= 85 ? " (smooth)" : sc.score >= 65 ? " (fair)" : " (harsh)"}`);
+
+/* ---------- alerts: banner + sound + vibration ---------- */
+let audioCtx = null, soundOn = lsGetEarly("sx4.sound", true);
+function lsGetEarly(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+function unlockAudio() {          // browsers only allow sound after a tap; any tap on the page unlocks it
+  try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === "suspended") audioCtx.resume(); } catch (e) {}
+}
+document.addEventListener("pointerdown", unlockAudio, { capture: true });
+function beep(kind) {
+  if (!soundOn) return;
+  unlockAudio(); if (!audioCtx) return;
+  const notes = kind === "critical" ? [[880, 0], [660, 0.22], [880, 0.44], [660, 0.66]] : kind === "warn" ? [[740, 0], [990, 0.18]] : [[660, 0]];
+  for (const [f, at] of notes) {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t0 = audioCtx.currentTime + at;
+    o.type = "square"; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.35, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+    o.connect(g).connect(audioCtx.destination); o.start(t0); o.stop(t0 + 0.2);
+  }
+  if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(kind === "critical" ? [300, 150, 300, 150, 300] : [200]);
+}
+const AL = { active: null, acked: {}, since: {}, lastDtc: null, lastBeep: 0 };
+function alertRules() {
+  const L = S.live, v = (k) => (L[k] && !L[k].stale ? L[k].value : null);
+  const out = [], rpm = v("rpm") || 0, cool = v("coolant"), volt = S.voltage, t = Date.now() / 1000;
+  const held = (id, cond, secs) => { if (!cond) { delete AL.since[id]; return false; } AL.since[id] = AL.since[id] || t; return t - AL.since[id] >= secs; };
+  if (S.state === "live") {
+    if (cool != null && cool >= 105) out.push({ id: "hot", kind: "critical", text: `Engine overheating: coolant ${cool} °C. Pull over safely, switch off and let it cool. Do not open the radiator cap hot.` });
+    else if (cool != null && cool >= 101) out.push({ id: "warm", kind: "warn", text: `Engine running hot: coolant ${cool} °C. Ease off and watch the temperature.` });
+    if (held("lowv", rpm > 400 && volt && volt < 12.8, 30)) out.push({ id: "lowv", kind: "warn", text: `Battery not charging: ${volt.toFixed(1)} V with the engine running. Check the alternator belt and the battery light.` });
+    if (held("highv", volt && volt > 15.2, 10)) out.push({ id: "highv", kind: "warn", text: `Charging voltage too high: ${volt.toFixed(1)} V. The voltage regulator may be faulty.` });
+    if (rpm > 6000) out.push({ id: "rev", kind: "info", text: `Over-revving: ${num(rpm)} rpm. Change up.` });
+    const lt = v("ltft1");
+    if (held("lean", lt != null && lt > 25 && (cool || 0) >= 75, 20)) out.push({ id: "lean", kind: "info", text: `Fuel trim very lean (${lt.toFixed(1)}%). A P0171 code may follow; run the lean test on the Health page.` });
+  }
+  if (AL.lastDtc != null && (S.dtc_count > AL.lastDtc || (S.mil && !AL.lastMil))) out.push({ id: "dtc" + S.dtc_count, kind: "warn", text: "New fault code. Open the Health page for details." });
+  if (S.state === "live") { AL.lastDtc = S.dtc_count; AL.lastMil = S.mil; }
+  return out;
+}
+function runAlerts() {
+  if (!S) return;
+  const list = alertRules(), ids = new Set(list.map((a) => a.id));
+  for (const id of Object.keys(AL.acked)) if (!ids.has(id)) delete AL.acked[id];      // re-arm once a condition clears
+  const order = { critical: 0, warn: 1, info: 2 };
+  const top = list.filter((a) => !AL.acked[a.id]).sort((a, b) => order[a.kind] - order[b.kind])[0] || null;
+  const bar = $("alertbar"), t = Date.now() / 1000;
+  if (!top) { bar.hidden = true; AL.active = null; return; }
+  const isNew = !AL.active || AL.active.id !== top.id;
+  AL.active = top;
+  bar.hidden = false; bar.className = "alertbar" + (top.kind === "critical" ? " critical" : "");
+  setText("alerttext", top.text);
+  if (isNew || (top.kind === "critical" && t - AL.lastBeep > 3)) { beep(top.kind); AL.lastBeep = t; }
+}
+$("alertok").onclick = () => { if (AL.active) AL.acked[AL.active.id] = true; runAlerts(); };
+function paintSound() { const b = $("soundbtn"); b.textContent = soundOn ? "Sound on" : "Sound off"; b.classList.toggle("off", !soundOn); }
+$("soundbtn").onclick = () => { soundOn = !soundOn; lsSet("sx4.sound", soundOn); paintSound(); if (soundOn) beep("info"); };
+paintSound();
+
+/* ---------- lean test: compares fuel trims at idle and at 2,500 rpm ---------- */
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const LT = { phase: null, idle: [], high: [], t0: 0, inBand: 0, lastTs: 0, msg: "" };
+const LT_IDLE_S = 45, LT_HIGH_S = 30, LT_TIMEOUT_S = 150;
+function leanTick() {
+  if (!LT.phase || !S) return;
+  const L = S.live, v = (k) => (L[k] && !L[k].stale ? L[k].value : null), t = Date.now() / 1000, el = t - LT.t0;
+  const rpm = v("rpm"), st = v("stft1"), lt = v("ltft1"), ts = L.stft1 ? L.stft1.ts : 0;
+  if (S.state !== "live") { LT.msg = "Waiting for the car to answer..."; return; }
+  if (LT.phase === "check") {
+    const miss = [];
+    if ((v("coolant") ?? 0) < 75) miss.push(`warm the engine (coolant ${v("coolant") ?? "?"} °C, needs 75 °C)`);
+    if ((v("speed") ?? 1) > 0) miss.push("stop the car");
+    if (!String(v("fuel_status") || "").includes("Closed loop")) miss.push("let it idle until fuel control is closed loop");
+    if (st == null || lt == null) miss.push("waiting for fuel trim readings");
+    LT.msg = miss.length ? "Before starting: " + miss.join(", ") + "." : "";
+    if (!miss.length) { LT.phase = "idle"; LT.t0 = t; LT.idle = []; }
+    return;
+  }
+  const fresh = ts && ts !== LT.lastTs && st != null && lt != null;
+  if (fresh) LT.lastTs = ts;
+  if (LT.phase === "idle") {
+    if (fresh && rpm != null && rpm < 1100) LT.idle.push(st + lt);
+    LT.msg = `Step 1 of 2: let it idle, do not touch the accelerator. ${Math.max(0, Math.ceil(LT_IDLE_S - el))} s left.`;
+    if (el >= LT_IDLE_S) {
+      if (LT.idle.length < 8) { LT.phase = null; LT.msg = "Not enough idle readings. Try again."; return; }
+      LT.phase = "high"; LT.t0 = t; LT.high = []; LT.inBand = 0; LT.bandTs = t;
+    }
+    return;
+  }
+  if (LT.phase === "high") {
+    const inBand = rpm != null && rpm >= 2200 && rpm <= 2800;
+    if (inBand) LT.inBand += Math.min(t - (LT.bandTs || t), 2);
+    LT.bandTs = t;
+    if (fresh && inBand) LT.high.push(st + lt);
+    LT.msg = `Step 2 of 2: hold the engine at about 2,500 rpm with the accelerator (now ${rpm ?? "?"} rpm). ${Math.max(0, Math.ceil(LT_HIGH_S - LT.inBand))} s left.`;
+    if (LT.inBand >= LT_HIGH_S && LT.high.length >= 8) {
+      const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+      const res = { ts: t, idleT: mean(LT.idle), highT: mean(LT.high), ...leanVerdict(mean(LT.idle), mean(LT.high)) };
+      lsSet("sx4.leanResult", res); LT.phase = null; LT.msg = "";
+      toast("Lean test finished: " + res.title);
+      if (tab === "health") renderLean();
+    } else if (el > LT_TIMEOUT_S) { LT.phase = null; LT.msg = "Stopped: rpm was not held near 2,500 long enough. Try again."; }
+  }
+}
+function renderLean() {
+  const res = lsGet("sx4.leanResult", null);
+  setText("lt-last", res ? "Last run " + when(res.ts) : "");
+  let html;
+  if (LT.phase) {
+    const pct = LT.phase === "idle" ? Math.min(100, ((Date.now() / 1000 - LT.t0) / LT_IDLE_S) * 50) : LT.phase === "high" ? 50 + Math.min(50, (LT.inBand / LT_HIGH_S) * 50) : 0;
+    html = `<div class="progress"><div style="width:${pct}%"></div></div><p><b>${esc(LT.msg || "Checking the engine...")}</b></p>
+      <button class="btn ghost" id="lt-cancel">Cancel</button>`;
+  } else {
+    html = `<p class="small muted">With the car parked, in neutral and the handbrake on: the app reads the fuel trims at idle, then while you hold about 2,500 rpm for 30 seconds. A leak shows up lean at idle but nearly normal at 2,500 rpm; a weak air flow sensor or fuel supply stays lean at both. Takes about 2 minutes.</p>
+      ${LT.msg ? `<p><b>${esc(LT.msg)}</b></p>` : ""}
+      ${res ? `<div class="block"><span class="chip v-${res.verdict}">${esc(res.title)}</span><p style="margin:8px 0 0">${esc(res.text)}</p></div>` : ""}
+      <div class="row"><button class="btn" id="lt-start">${res ? "Run the test again" : "Start lean test"}</button></div>`;
+  }
+  setHTML("lt-body", html);
+  const b = $("lt-start"); if (b) b.onclick = () => { LT.phase = "check"; LT.msg = ""; LT.t0 = Date.now() / 1000; leanTick(); renderLean(); };
+  const c = $("lt-cancel"); if (c) c.onclick = () => { LT.phase = null; LT.msg = "Cancelled."; renderLean(); };
 }
 
 /* ---------- hidden ---------- */
@@ -596,11 +862,32 @@ $("stopapp").onclick = async () => {
   const b = $("banner"); b.className = "banner"; b.textContent = "The dashboard is stopped. Double-click start.command to start it again."; b.hidden = false;
 };
 let stopped = false;
+$("bk-save").onclick = async () => {
+  try {
+    const pass = $("bk-pass").value, data = await api("/api/export");
+    const text = await encryptBackup(data, pass);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
+    a.download = `sx4-obd-${data.device}-${new Date().toISOString().slice(0, 10)}.sx4backup`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`Backup saved: ${data.trips.length} trips. Keep the password; it cannot be recovered.`);
+  } catch (e) { toast(e.message); }
+};
+$("bk-file").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const data = await decryptBackup(await f.text(), $("bk-pass").value);
+    const r = await api("/api/import", data);
+    toast(`Merged: ${r.trips_added} new trips, ${r.trips_skipped} already here, ${r.fillups_added} fill-ups.`);
+    if (tab === "trips") renderTrips();
+  } catch (err) { toast(err.message); }
+};
+$("testsound").onclick = () => { const was = soundOn; soundOn = true; beep("critical"); soundOn = was; toast(was ? "That is the overheating alarm." : "That is the overheating alarm. Sound is off: tap Sound off in the header to turn it on."); };
 $("reconnect").onclick = () => api("/api/reconnect", {}).then(() => toast("Reconnecting")).catch((e) => toast(e.message));
 
 /* ---------- loop ---------- */
 async function poll() {
-  try { S = await api("/api/state"); renderHeader(); if (tab === "live") renderLive(); }
+  try { S = await api("/api/state"); renderHeader(); runAlerts(); if (tab === "live") renderLive(); if (tab === "drive") renderDrive(); leanTick(); if (LT.phase && tab === "health") renderLean(); }
   catch (e) { $("pill").className = "pill down"; setText("pilltext", "App server stopped"); }
 }
 let ticks = 0;
@@ -624,10 +911,9 @@ function setupLocal() {
   btn.textContent = "Connect scanner"; btn.title = "Choose your paired OBDII scanner";
   btn.onclick = async () => { try { await L.choosePort(); toast("Scanner chosen, connecting"); } catch (e) { if (e.name !== "NotFoundError") toast(e.message); } };
   const form = $("portform");
-  form.outerHTML = `<div class="row"><button class="btn" id="pickport">Choose scanner</button><button class="btn ghost" id="exportdata">Download my data</button></div>
-    <p class="small muted">Data is stored on this tablet only. Download it now and then as a backup.</p>`;
+  form.outerHTML = `<div class="row"><button class="btn" id="pickport">Choose scanner</button></div>
+    <p class="small muted">Data is stored on this tablet only. Download an encrypted backup now and then (below).</p>`;
   $("pickport").onclick = btn.onclick;
-  $("exportdata").onclick = () => L.exportData();
   $("c-tips").innerHTML = `<li>Pair the scanner once in Android Settings, Connections, Bluetooth (PIN 1234 or 0000), then tap Connect scanner here.</li>
     <li>Use Chrome. Samsung Internet cannot reach Bluetooth scanners.</li>
     <li>Keep this page on screen, for example in split screen next to navigation. Android pauses pages in the background and logging stops.</li>

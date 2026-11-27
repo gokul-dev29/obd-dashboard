@@ -1,0 +1,1009 @@
+{
+ "_about": "Shared by the Mac app (obd/*.py) and the tablet app (static/local.js). Formulas use the reply bytes A, B, C, D and the helpers s16(A,B) and u32(A,B,C,D); dp is the rounding (half to even).",
+ "pids": {
+  "03": {
+   "key": "fuel_status",
+   "name": "Fuel system status",
+   "unit": "",
+   "enum": "fuel_status",
+   "len": 2
+  },
+  "04": {
+   "key": "load",
+   "name": "Calculated engine load",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "05": {
+   "key": "coolant",
+   "name": "Coolant temperature",
+   "unit": "°C",
+   "expr": "A-40",
+   "len": 1
+  },
+  "06": {
+   "key": "stft1",
+   "name": "Short term fuel trim, bank 1",
+   "unit": "%",
+   "expr": "(A-128)*100/128",
+   "dp": 1,
+   "len": 1
+  },
+  "07": {
+   "key": "ltft1",
+   "name": "Long term fuel trim, bank 1",
+   "unit": "%",
+   "expr": "(A-128)*100/128",
+   "dp": 1,
+   "len": 1
+  },
+  "08": {
+   "key": "stft2",
+   "name": "Short term fuel trim, bank 2",
+   "unit": "%",
+   "expr": "(A-128)*100/128",
+   "dp": 1,
+   "len": 1
+  },
+  "09": {
+   "key": "ltft2",
+   "name": "Long term fuel trim, bank 2",
+   "unit": "%",
+   "expr": "(A-128)*100/128",
+   "dp": 1,
+   "len": 1
+  },
+  "0A": {
+   "key": "fuel_pressure",
+   "name": "Fuel pressure",
+   "unit": "kPa",
+   "expr": "A*3",
+   "len": 1
+  },
+  "0B": {
+   "key": "map",
+   "name": "Intake manifold pressure",
+   "unit": "kPa",
+   "expr": "A",
+   "len": 1
+  },
+  "0C": {
+   "key": "rpm",
+   "name": "Engine speed",
+   "unit": "rpm",
+   "expr": "(A*256+B)/4",
+   "dp": 0,
+   "len": 2
+  },
+  "0D": {
+   "key": "speed",
+   "name": "Vehicle speed",
+   "unit": "km/h",
+   "expr": "A",
+   "len": 1
+  },
+  "0E": {
+   "key": "timing",
+   "name": "Ignition timing advance",
+   "unit": "°",
+   "expr": "A/2-64",
+   "dp": 1,
+   "len": 1
+  },
+  "0F": {
+   "key": "iat",
+   "name": "Intake air temperature",
+   "unit": "°C",
+   "expr": "A-40",
+   "len": 1
+  },
+  "10": {
+   "key": "maf",
+   "name": "Mass air flow",
+   "unit": "g/s",
+   "expr": "(A*256+B)/100",
+   "dp": 2,
+   "len": 2
+  },
+  "11": {
+   "key": "throttle",
+   "name": "Throttle position",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "12": {
+   "key": "sec_air",
+   "name": "Secondary air status",
+   "unit": "",
+   "enum": "sec_air",
+   "len": 1
+  },
+  "13": {
+   "key": "o2_present",
+   "name": "Oxygen sensors present",
+   "unit": "",
+   "special": "o2_bits",
+   "len": 1
+  },
+  "14": {
+   "key": "o2_b1s1",
+   "name": "Oxygen sensor B1S1 voltage",
+   "unit": "V",
+   "expr": "A/200",
+   "dp": 3,
+   "len": 2
+  },
+  "15": {
+   "key": "o2_b1s2",
+   "name": "Oxygen sensor B1S2 voltage",
+   "unit": "V",
+   "expr": "A/200",
+   "dp": 3,
+   "len": 2
+  },
+  "16": {
+   "key": "o2_b1s3",
+   "name": "Oxygen sensor B1S3 voltage",
+   "unit": "V",
+   "expr": "A/200",
+   "dp": 3,
+   "len": 2
+  },
+  "17": {
+   "key": "o2_b1s4",
+   "name": "Oxygen sensor B1S4 voltage",
+   "unit": "V",
+   "expr": "A/200",
+   "dp": 3,
+   "len": 2
+  },
+  "18": {
+   "key": "o2_b2s1",
+   "name": "Oxygen sensor B2S1 voltage",
+   "unit": "V",
+   "expr": "A/200",
+   "dp": 3,
+   "len": 2
+  },
+  "19": {
+   "key": "o2_b2s2",
+   "name": "Oxygen sensor B2S2 voltage",
+   "unit": "V",
+   "expr": "A/200",
+   "dp": 3,
+   "len": 2
+  },
+  "1A": {
+   "key": "o2_b2s3",
+   "name": "Oxygen sensor B2S3 voltage",
+   "unit": "V",
+   "expr": "A/200",
+   "dp": 3,
+   "len": 2
+  },
+  "1B": {
+   "key": "o2_b2s4",
+   "name": "Oxygen sensor B2S4 voltage",
+   "unit": "V",
+   "expr": "A/200",
+   "dp": 3,
+   "len": 2
+  },
+  "1C": {
+   "key": "obd_standard",
+   "name": "OBD standard",
+   "unit": "",
+   "enum": "obd_standard",
+   "len": 1
+  },
+  "1D": {
+   "key": "o2_present_alt",
+   "name": "Oxygen sensors present (4 banks)",
+   "unit": "",
+   "special": "hex",
+   "len": 1
+  },
+  "1E": {
+   "key": "pto",
+   "name": "Auxiliary input (PTO)",
+   "unit": "",
+   "special": "pto",
+   "len": 1
+  },
+  "1F": {
+   "key": "run_time",
+   "name": "Run time since engine start",
+   "unit": "s",
+   "expr": "A*256+B",
+   "len": 2
+  },
+  "21": {
+   "key": "dist_mil",
+   "name": "Distance driven with warning light on",
+   "unit": "km",
+   "expr": "A*256+B",
+   "len": 2
+  },
+  "22": {
+   "key": "rail_rel",
+   "name": "Fuel rail pressure (relative to manifold)",
+   "unit": "kPa",
+   "expr": "(A*256+B)*0.079",
+   "dp": 1,
+   "len": 2
+  },
+  "23": {
+   "key": "rail_gauge",
+   "name": "Fuel rail gauge pressure",
+   "unit": "kPa",
+   "expr": "(A*256+B)*10",
+   "len": 2
+  },
+  "24": {
+   "key": "wb1_lambda",
+   "name": "Wide-band O2 sensor 1 lambda",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "25": {
+   "key": "wb2_lambda",
+   "name": "Wide-band O2 sensor 2 lambda",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "26": {
+   "key": "wb3_lambda",
+   "name": "Wide-band O2 sensor 3 lambda",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "27": {
+   "key": "wb4_lambda",
+   "name": "Wide-band O2 sensor 4 lambda",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "28": {
+   "key": "wb5_lambda",
+   "name": "Wide-band O2 sensor 5 lambda",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "29": {
+   "key": "wb6_lambda",
+   "name": "Wide-band O2 sensor 6 lambda",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "2A": {
+   "key": "wb7_lambda",
+   "name": "Wide-band O2 sensor 7 lambda",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "2B": {
+   "key": "wb8_lambda",
+   "name": "Wide-band O2 sensor 8 lambda",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "2C": {
+   "key": "egr_cmd",
+   "name": "Commanded EGR",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "2D": {
+   "key": "egr_err",
+   "name": "EGR error",
+   "unit": "%",
+   "expr": "(A-128)*100/128",
+   "dp": 1,
+   "len": 1
+  },
+  "2E": {
+   "key": "evap_purge",
+   "name": "Commanded evaporative purge",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "2F": {
+   "key": "fuel_level",
+   "name": "Fuel tank level",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "30": {
+   "key": "warmups",
+   "name": "Warm-ups since codes cleared",
+   "unit": "",
+   "expr": "A",
+   "len": 1
+  },
+  "31": {
+   "key": "dist_clear",
+   "name": "Distance since codes cleared",
+   "unit": "km",
+   "expr": "A*256+B",
+   "len": 2
+  },
+  "32": {
+   "key": "evap_vp",
+   "name": "Evap system vapour pressure",
+   "unit": "Pa",
+   "expr": "s16(A,B)/4",
+   "dp": 1,
+   "len": 2
+  },
+  "33": {
+   "key": "baro",
+   "name": "Barometric pressure",
+   "unit": "kPa",
+   "expr": "A",
+   "len": 1
+  },
+  "34": {
+   "key": "wb1_lambda_c",
+   "name": "Wide-band O2 sensor 1 lambda (current type)",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "35": {
+   "key": "wb2_lambda_c",
+   "name": "Wide-band O2 sensor 2 lambda (current type)",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "36": {
+   "key": "wb3_lambda_c",
+   "name": "Wide-band O2 sensor 3 lambda (current type)",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "37": {
+   "key": "wb4_lambda_c",
+   "name": "Wide-band O2 sensor 4 lambda (current type)",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "38": {
+   "key": "wb5_lambda_c",
+   "name": "Wide-band O2 sensor 5 lambda (current type)",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "39": {
+   "key": "wb6_lambda_c",
+   "name": "Wide-band O2 sensor 6 lambda (current type)",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "3A": {
+   "key": "wb7_lambda_c",
+   "name": "Wide-band O2 sensor 7 lambda (current type)",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "3B": {
+   "key": "wb8_lambda_c",
+   "name": "Wide-band O2 sensor 8 lambda (current type)",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 4
+  },
+  "3C": {
+   "key": "cat_b1s1",
+   "name": "Catalyst temperature, bank 1 sensor 1",
+   "unit": "°C",
+   "expr": "(A*256+B)/10-40",
+   "dp": 1,
+   "len": 2
+  },
+  "3D": {
+   "key": "cat_b2s1",
+   "name": "Catalyst temperature, bank 2 sensor 1",
+   "unit": "°C",
+   "expr": "(A*256+B)/10-40",
+   "dp": 1,
+   "len": 2
+  },
+  "3E": {
+   "key": "cat_b1s2",
+   "name": "Catalyst temperature, bank 1 sensor 2",
+   "unit": "°C",
+   "expr": "(A*256+B)/10-40",
+   "dp": 1,
+   "len": 2
+  },
+  "3F": {
+   "key": "cat_b2s2",
+   "name": "Catalyst temperature, bank 2 sensor 2",
+   "unit": "°C",
+   "expr": "(A*256+B)/10-40",
+   "dp": 1,
+   "len": 2
+  },
+  "42": {
+   "key": "ecu_volt",
+   "name": "Control module voltage",
+   "unit": "V",
+   "expr": "(A*256+B)/1000",
+   "dp": 2,
+   "len": 2
+  },
+  "43": {
+   "key": "abs_load",
+   "name": "Absolute load",
+   "unit": "%",
+   "expr": "(A*256+B)*100/255",
+   "dp": 1,
+   "len": 2
+  },
+  "44": {
+   "key": "lambda_cmd",
+   "name": "Commanded air-fuel ratio (lambda)",
+   "unit": "λ",
+   "expr": "(A*256+B)*2/65536",
+   "dp": 3,
+   "len": 2
+  },
+  "45": {
+   "key": "rel_throttle",
+   "name": "Relative throttle position",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "46": {
+   "key": "ambient",
+   "name": "Outside air temperature",
+   "unit": "°C",
+   "expr": "A-40",
+   "len": 1
+  },
+  "47": {
+   "key": "throttle_b",
+   "name": "Absolute throttle position B",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "48": {
+   "key": "throttle_c",
+   "name": "Absolute throttle position C",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "49": {
+   "key": "pedal_d",
+   "name": "Accelerator pedal position D",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "4A": {
+   "key": "pedal_e",
+   "name": "Accelerator pedal position E",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "4B": {
+   "key": "pedal_f",
+   "name": "Accelerator pedal position F",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "4C": {
+   "key": "throttle_cmd",
+   "name": "Commanded throttle actuator",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "4D": {
+   "key": "time_mil",
+   "name": "Time run with warning light on",
+   "unit": "min",
+   "expr": "A*256+B",
+   "len": 2
+  },
+  "4E": {
+   "key": "time_clear",
+   "name": "Time since codes cleared",
+   "unit": "min",
+   "expr": "A*256+B",
+   "len": 2
+  },
+  "50": {
+   "key": "maf_max",
+   "name": "Maximum air flow sensor value",
+   "unit": "g/s",
+   "expr": "A*10",
+   "len": 1
+  },
+  "51": {
+   "key": "fuel_type",
+   "name": "Fuel type",
+   "unit": "",
+   "enum": "fuel_type",
+   "len": 1
+  },
+  "52": {
+   "key": "ethanol",
+   "name": "Ethanol fuel",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "53": {
+   "key": "evap_abs",
+   "name": "Absolute evap vapour pressure",
+   "unit": "kPa",
+   "expr": "(A*256+B)/200",
+   "dp": 2,
+   "len": 2
+  },
+  "59": {
+   "key": "rail_abs",
+   "name": "Fuel rail absolute pressure",
+   "unit": "kPa",
+   "expr": "(A*256+B)*10",
+   "len": 2
+  },
+  "5A": {
+   "key": "rel_pedal",
+   "name": "Relative accelerator pedal",
+   "unit": "%",
+   "expr": "A*100/255",
+   "dp": 1,
+   "len": 1
+  },
+  "5C": {
+   "key": "oil_temp",
+   "name": "Engine oil temperature",
+   "unit": "°C",
+   "expr": "A-40",
+   "len": 1
+  },
+  "5D": {
+   "key": "inj_timing",
+   "name": "Fuel injection timing",
+   "unit": "°",
+   "expr": "(A*256+B)/128-210",
+   "dp": 2,
+   "len": 2
+  },
+  "5E": {
+   "key": "fuel_rate",
+   "name": "Engine fuel rate",
+   "unit": "L/h",
+   "expr": "(A*256+B)/20",
+   "dp": 2,
+   "len": 2
+  },
+  "61": {
+   "key": "torque_dem",
+   "name": "Driver demanded torque",
+   "unit": "%",
+   "expr": "A-125",
+   "len": 1
+  },
+  "62": {
+   "key": "torque_act",
+   "name": "Actual engine torque",
+   "unit": "%",
+   "expr": "A-125",
+   "len": 1
+  },
+  "63": {
+   "key": "torque_ref",
+   "name": "Reference torque",
+   "unit": "Nm",
+   "expr": "A*256+B",
+   "len": 2
+  },
+  "A6": {
+   "key": "odometer",
+   "name": "Odometer",
+   "unit": "km",
+   "expr": "u32(A,B,C,D)/10",
+   "dp": 1,
+   "len": 4
+  }
+ },
+ "lengths": {
+  "01": 4,
+  "03": 2,
+  "04": 1,
+  "05": 1,
+  "06": 1,
+  "07": 1,
+  "08": 1,
+  "09": 1,
+  "0A": 1,
+  "0B": 1,
+  "0C": 2,
+  "0D": 1,
+  "0E": 1,
+  "0F": 1,
+  "10": 2,
+  "11": 1,
+  "12": 1,
+  "13": 1,
+  "14": 2,
+  "15": 2,
+  "16": 2,
+  "17": 2,
+  "18": 2,
+  "19": 2,
+  "1A": 2,
+  "1B": 2,
+  "1C": 1,
+  "1D": 1,
+  "1E": 1,
+  "1F": 2,
+  "21": 2,
+  "22": 2,
+  "23": 2,
+  "24": 4,
+  "25": 4,
+  "26": 4,
+  "27": 4,
+  "28": 4,
+  "29": 4,
+  "2A": 4,
+  "2B": 4,
+  "2C": 1,
+  "2D": 1,
+  "2E": 1,
+  "2F": 1,
+  "30": 1,
+  "31": 2,
+  "32": 2,
+  "33": 1,
+  "34": 4,
+  "35": 4,
+  "36": 4,
+  "37": 4,
+  "38": 4,
+  "39": 4,
+  "3A": 4,
+  "3B": 4,
+  "3C": 2,
+  "3D": 2,
+  "3E": 2,
+  "3F": 2,
+  "41": 4,
+  "42": 2,
+  "43": 2,
+  "44": 2,
+  "45": 1,
+  "46": 1,
+  "47": 1,
+  "48": 1,
+  "49": 1,
+  "4A": 1,
+  "4B": 1,
+  "4C": 1,
+  "4D": 2,
+  "4E": 2,
+  "50": 1,
+  "51": 1,
+  "52": 1,
+  "53": 2,
+  "59": 2,
+  "5A": 1,
+  "5C": 1,
+  "5D": 2,
+  "5E": 2,
+  "61": 1,
+  "62": 1,
+  "63": 2,
+  "A6": 4
+ },
+ "enums": {
+  "fuel_status": {
+   "0": "Engine off",
+   "1": "Open loop (warming up)",
+   "2": "Closed loop (normal)",
+   "4": "Open loop (heavy load or deceleration fuel cut)",
+   "8": "Open loop (system fault)",
+   "16": "Closed loop with fault in a feedback sensor"
+  },
+  "obd_standard": {
+   "1": "OBD-II (California ARB)",
+   "2": "OBD (US EPA)",
+   "3": "OBD and OBD-II",
+   "4": "OBD-I",
+   "5": "Not OBD compliant",
+   "6": "EOBD (Europe)",
+   "7": "EOBD and OBD-II",
+   "8": "EOBD and OBD",
+   "9": "EOBD, OBD and OBD-II",
+   "10": "JOBD (Japan)",
+   "11": "JOBD and OBD-II",
+   "12": "JOBD and EOBD",
+   "13": "JOBD, EOBD and OBD-II",
+   "17": "EMD",
+   "18": "EMD+",
+   "19": "HD OBD-C",
+   "20": "HD OBD",
+   "21": "WWH OBD",
+   "23": "HD EOBD-I",
+   "24": "HD EOBD-I N",
+   "25": "HD EOBD-II",
+   "26": "HD EOBD-II N",
+   "28": "OBDBr-1",
+   "29": "OBDBr-2",
+   "30": "KOBD (Korea)",
+   "31": "IOBD I (India)",
+   "32": "IOBD II (India)",
+   "33": "HD EOBD-IV"
+  },
+  "fuel_type": {
+   "1": "Petrol",
+   "2": "Methanol",
+   "3": "Ethanol",
+   "4": "Diesel",
+   "5": "LPG",
+   "6": "CNG",
+   "7": "Propane",
+   "8": "Electric",
+   "9": "Bifuel petrol",
+   "12": "Bifuel LPG",
+   "13": "Bifuel CNG",
+   "17": "Hybrid petrol",
+   "20": "Hybrid electric"
+  },
+  "sec_air": {
+   "1": "Upstream",
+   "2": "Downstream of catalyst",
+   "4": "From outside or off",
+   "8": "Pump on for diagnostics"
+  }
+ },
+ "dtc": {
+  "P0010": "Camshaft timing (VVT) actuator circuit, bank 1",
+  "P0011": "Camshaft timing over-advanced or performance, bank 1",
+  "P0012": "Camshaft timing over-retarded, bank 1",
+  "P0016": "Crankshaft and camshaft position signals do not agree, bank 1",
+  "P0030": "O2 sensor heater control circuit, bank 1 sensor 1",
+  "P0031": "O2 sensor heater circuit low, bank 1 sensor 1",
+  "P0032": "O2 sensor heater circuit high, bank 1 sensor 1",
+  "P0036": "O2 sensor heater control circuit, bank 1 sensor 2",
+  "P0037": "O2 sensor heater circuit low, bank 1 sensor 2",
+  "P0038": "O2 sensor heater circuit high, bank 1 sensor 2",
+  "P0100": "Mass air flow circuit",
+  "P0101": "Mass air flow circuit range or performance",
+  "P0102": "Mass air flow circuit low",
+  "P0103": "Mass air flow circuit high",
+  "P0105": "Manifold pressure (MAP) circuit",
+  "P0106": "Manifold pressure (MAP) range or performance",
+  "P0107": "Manifold pressure (MAP) circuit low",
+  "P0108": "Manifold pressure (MAP) circuit high",
+  "P0110": "Intake air temperature circuit",
+  "P0112": "Intake air temperature circuit low",
+  "P0113": "Intake air temperature circuit high",
+  "P0115": "Coolant temperature circuit",
+  "P0116": "Coolant temperature range or performance",
+  "P0117": "Coolant temperature circuit low",
+  "P0118": "Coolant temperature circuit high",
+  "P0120": "Throttle position sensor circuit",
+  "P0121": "Throttle position sensor range or performance",
+  "P0122": "Throttle position sensor circuit low",
+  "P0123": "Throttle position sensor circuit high",
+  "P0125": "Coolant too cold for closed-loop fuel control",
+  "P0128": "Coolant below thermostat regulating temperature (thermostat stuck open)",
+  "P0130": "O2 sensor circuit, bank 1 sensor 1",
+  "P0131": "O2 sensor circuit low voltage, bank 1 sensor 1",
+  "P0132": "O2 sensor circuit high voltage, bank 1 sensor 1",
+  "P0133": "O2 sensor slow response, bank 1 sensor 1",
+  "P0134": "O2 sensor no activity, bank 1 sensor 1",
+  "P0135": "O2 sensor heater circuit, bank 1 sensor 1",
+  "P0136": "O2 sensor circuit, bank 1 sensor 2",
+  "P0137": "O2 sensor circuit low voltage, bank 1 sensor 2",
+  "P0138": "O2 sensor circuit high voltage, bank 1 sensor 2",
+  "P0139": "O2 sensor slow response, bank 1 sensor 2",
+  "P0140": "O2 sensor no activity, bank 1 sensor 2",
+  "P0141": "O2 sensor heater circuit, bank 1 sensor 2",
+  "P0170": "Fuel trim, bank 1",
+  "P0171": "System too lean, bank 1",
+  "P0172": "System too rich, bank 1",
+  "P0201": "Injector circuit, cylinder 1",
+  "P0202": "Injector circuit, cylinder 2",
+  "P0203": "Injector circuit, cylinder 3",
+  "P0204": "Injector circuit, cylinder 4",
+  "P0230": "Fuel pump primary circuit",
+  "P0300": "Random or multiple cylinder misfire",
+  "P0301": "Cylinder 1 misfire",
+  "P0302": "Cylinder 2 misfire",
+  "P0303": "Cylinder 3 misfire",
+  "P0304": "Cylinder 4 misfire",
+  "P0325": "Knock sensor circuit",
+  "P0327": "Knock sensor circuit low",
+  "P0328": "Knock sensor circuit high",
+  "P0335": "Crankshaft position sensor circuit",
+  "P0336": "Crankshaft position sensor range or performance",
+  "P0340": "Camshaft position sensor circuit",
+  "P0341": "Camshaft position sensor range or performance",
+  "P0351": "Ignition coil A circuit",
+  "P0352": "Ignition coil B circuit",
+  "P0353": "Ignition coil C circuit",
+  "P0354": "Ignition coil D circuit",
+  "P0400": "EGR flow",
+  "P0401": "EGR flow insufficient",
+  "P0420": "Catalyst efficiency below threshold, bank 1",
+  "P0421": "Warm-up catalyst efficiency below threshold, bank 1",
+  "P0440": "Evaporative emission system",
+  "P0441": "Evaporative emission system incorrect purge flow",
+  "P0442": "Evaporative emission system small leak",
+  "P0443": "Evap purge control valve circuit",
+  "P0446": "Evap vent control circuit",
+  "P0455": "Evaporative emission system large leak",
+  "P0456": "Evaporative emission system very small leak",
+  "P0460": "Fuel level sensor circuit",
+  "P0480": "Cooling fan 1 control circuit",
+  "P0481": "Cooling fan 2 control circuit",
+  "P0500": "Vehicle speed sensor",
+  "P0505": "Idle air control system",
+  "P0506": "Idle speed lower than expected",
+  "P0507": "Idle speed higher than expected",
+  "P0532": "A/C refrigerant pressure sensor circuit low",
+  "P0533": "A/C refrigerant pressure sensor circuit high",
+  "P0560": "System voltage",
+  "P0562": "System voltage low",
+  "P0563": "System voltage high",
+  "P0600": "Serial communication link",
+  "P0601": "Engine control module memory checksum error",
+  "P0602": "Engine control module programming error",
+  "P0606": "Engine control module processor fault",
+  "P0620": "Generator (alternator) control circuit",
+  "P0625": "Generator field terminal circuit low",
+  "P0626": "Generator field terminal circuit high",
+  "P0705": "Transmission range sensor circuit",
+  "P0715": "Input speed sensor circuit",
+  "P1500": "Engine starter signal circuit (Suzuki)",
+  "P1510": "ECM back-up power supply (Suzuki)",
+  "P2101": "Throttle actuator motor circuit range or performance",
+  "P2119": "Throttle actuator closed position range or performance",
+  "P2135": "Throttle position sensors 1 and 2 disagree",
+  "P2138": "Accelerator pedal sensors D and E disagree",
+  "P2195": "O2 sensor signal stuck lean, bank 1 sensor 1",
+  "P2196": "O2 sensor signal stuck rich, bank 1 sensor 1",
+  "P2227": "Barometric pressure circuit range or performance",
+  "U0001": "High speed CAN communication bus",
+  "U0073": "Control module communication bus off",
+  "U0100": "Lost communication with engine control module",
+  "U0121": "Lost communication with ABS module",
+  "U0155": "Lost communication with instrument cluster"
+ },
+ "advice": {
+  "P0171": "Usually unmetered air: a cracked intake hose, PCV hose or a vacuum leak. A weak fuel pump or dirty injectors can also cause it.",
+  "P0172": "Running rich: check for a leaking injector, a stuck-open purge valve or a faulty O2 sensor.",
+  "P0300": "Misfires: on the M16A these are often a failing ignition coil or worn spark plugs. Fix soon; misfires damage the catalytic converter.",
+  "P0420": "The catalytic converter is ageing, or the rear O2 sensor is faulty. Common on older cars; not urgent unless performance drops.",
+  "P0011": "VVT timing fault: often low or old engine oil, or a sticking oil control valve. Check the oil level first.",
+  "P0010": "VVT oil control valve circuit: check its connector and wiring.",
+  "P0128": "The thermostat is probably stuck open: the engine warms up slowly and uses more fuel.",
+  "P0500": "Vehicle speed sensor: the speedometer may also stop working.",
+  "P0135": "Front O2 sensor heater: the sensor is likely worn out and needs replacing.",
+  "P0141": "Rear O2 sensor heater: the sensor is likely worn out and needs replacing.",
+  "P0562": "Low system voltage: test the battery and alternator."
+ },
+ "dtc_categories": {
+  "P00": "Fuel, air metering or emission controls",
+  "P01": "Fuel and air metering",
+  "P02": "Fuel and air metering (injector circuits)",
+  "P03": "Ignition system or misfire",
+  "P04": "Auxiliary emission controls",
+  "P05": "Vehicle speed, idle control or auxiliary inputs",
+  "P06": "Computer or output circuits",
+  "P07": "Transmission",
+  "P08": "Transmission",
+  "P0A": "Hybrid propulsion",
+  "P1": "Manufacturer-specific powertrain code (Suzuki)",
+  "P2": "Fuel, air metering or emission controls",
+  "P3": "Fuel, air metering or ignition",
+  "C": "Chassis (ABS, suspension, steering)",
+  "B": "Body (airbags, lighting, comfort)",
+  "U": "Network communication"
+ },
+ "profile": {
+  "name": "Maruti Suzuki SX4 ZXi (2010)",
+  "engine": "M16A 1.6 litre 4-cylinder petrol, 16-valve DOHC with VVT",
+  "gearbox": "5-speed manual",
+  "displacement_l": 1.586,
+  "cylinders": 4,
+  "tank_l": 50,
+  "fuel": "Petrol",
+  "claimed_kmpl": 15.0,
+  "idle_rpm": [
+   650,
+   850
+  ],
+  "redline_rpm": 6200,
+  "thermostat_open_c": 82,
+  "normal_coolant_c": [
+   80,
+   104
+  ],
+  "fan_on_c": 97,
+  "idle_map_kpa": [
+   25,
+   40
+  ],
+  "volumetric_eff": 0.85,
+  "gear_ratios": [
+   3.545,
+   1.904,
+   1.24,
+   0.914,
+   0.717
+  ],
+  "final_drive": 4.235,
+  "tyre": "205/60 R16",
+  "tyre_circ_m": 1.985,
+  "mfr_services": [
+   "21"
+  ],
+  "notes": [
+   "Petrol SX4s of this age commonly log P0171 (lean, from a vacuum or PCV leak), P0300 to P0304 (coils or plugs) and P0420 (ageing catalyst).",
+   "The M16A's VVT needs clean oil at the right level; P0011 or P0010 often follow overdue oil changes.",
+   "Long term fuel trim beyond ±10% on a warm engine points to a leak or a sensor going off.",
+   "Gear can be estimated from speed and rpm because the gear ratios are known.",
+   "This car has no misfire counters on OBD: misfires show only as P0300 to P0304 codes and as a rough idle."
+  ]
+ }
+}
