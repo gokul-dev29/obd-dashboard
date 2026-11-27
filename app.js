@@ -78,7 +78,9 @@ function lineChart(canvas, series, opt = {}) {
   const [g, w, h] = prep(canvas);
   const pad = { l: 38, r: 8, t: 8, b: 18 };
   const xs = series.flatMap((s) => s.pts.map((p) => p[0]));
-  const ys = series.flatMap((s) => s.pts.map((p) => p[1])).filter((v) => v != null);
+  const inX = (x) => (opt.x0 == null || x >= opt.x0) && (opt.x1 == null || x <= opt.x1);
+  const ys = series.flatMap((s) => s.pts.filter((p) => inX(p[0])).map((p) => p[1])).filter((v) => v != null);
+  canvas._ch = { series, opt };
   g.font = "10.5px -apple-system, sans-serif"; g.fillStyle = css("--muted");
   if (!xs.length || !ys.length) { g.fillText("No data yet", pad.l, h / 2); return; }
   let x0 = opt.x0 ?? Math.min(...xs), x1 = opt.x1 ?? Math.max(...xs);
@@ -107,6 +109,148 @@ function lineChart(canvas, series, opt = {}) {
     });
     g.stroke();
   });
+  Object.assign(canvas._ch, { x0, x1, y0, y1, pad, w, h, X, Y });
+  if (canvas._sel) {                          // drag-to-zoom selection in the pop-up
+    const [a, b] = canvas._sel.map((v) => Math.max(pad.l, Math.min(w - pad.r, v)));
+    g.fillStyle = css("--info-bg"); g.globalAlpha = 0.6; g.fillRect(Math.min(a, b), pad.t, Math.abs(b - a), h - pad.t - pad.b); g.globalAlpha = 1;
+  }
+  if (canvas._cur != null && canvas._cur >= x0 && canvas._cur <= x1) drawCursor(g, canvas, canvas._cur);
+}
+const fmtT = (ts) => new Date(ts * 1000).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+function nearest(pts, ts) {
+  let best = null, d = Infinity;
+  for (const p of pts) { if (p[1] == null) continue; const e = Math.abs(p[0] - ts); if (e < d) { d = e; best = p; } }
+  return best;
+}
+function fmtVal(v, opt) { return v == null ? "–" : num(v, opt.dp ?? (Math.abs(v) < 10 && v % 1 ? 2 : 0)) + (opt.unit ? " " + opt.unit : ""); }
+function drawCursor(g, canvas, ts) {
+  const c = canvas._ch, o = c.opt;
+  const rows = c.series.map((s, i) => [s, nearest(s.pts, ts), (o.names || [])[i]]).filter((r) => r[1]);
+  if (!rows.length) return;
+  const x = c.X(rows[0][1][0]);
+  g.strokeStyle = css("--muted"); g.lineWidth = 1; g.setLineDash([3, 3]);
+  g.beginPath(); g.moveTo(Math.round(x) + 0.5, c.pad.t); g.lineTo(Math.round(x) + 0.5, c.h - c.pad.b); g.stroke(); g.setLineDash([]);
+  const lines = [fmtT(rows[0][1][0])];
+  rows.forEach(([s, p, name]) => {
+    g.fillStyle = s.color; g.beginPath(); g.arc(c.X(p[0]), c.Y(p[1]), 4, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = css("--surface"); g.lineWidth = 1.5; g.stroke();
+    lines.push((name ? name + ": " : "") + fmtVal(p[1], o));
+  });
+  g.font = "600 11.5px -apple-system, sans-serif";
+  const bw = Math.max(...lines.map((l) => g.measureText(l).width)) + 16, bh = lines.length * 15 + 8;
+  let bx = x + 10; if (bx + bw > c.w - c.pad.r) bx = x - 10 - bw; bx = Math.max(c.pad.l, bx);
+  g.fillStyle = css("--ink"); g.globalAlpha = 0.92; g.fillRect(bx, c.pad.t + 2, bw, bh); g.globalAlpha = 1;
+  g.fillStyle = css("--bg");
+  lines.forEach((l, i) => g.fillText(l, bx + 8, c.pad.t + 17 + i * 15));
+}
+function redraw(canvas) { const c = canvas._ch; if (c) lineChart(canvas, c.series, c.opt); }
+/* Small charts: hover (mouse) shows a readout; click or tap opens the pop-up. */
+function interactive(canvas) {
+  if (canvas._wired) return; canvas._wired = true;
+  canvas.style.cursor = "zoom-in";
+  canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || !canvas._ch || !canvas._ch.X) return;
+    const c = canvas._ch, r = canvas.getBoundingClientRect(), px = e.clientX - r.left;
+    canvas._cur = c.x0 + ((px - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0); redraw(canvas);
+  });
+  canvas.addEventListener("pointerleave", () => { canvas._cur = null; redraw(canvas); });
+  canvas.addEventListener("click", () => { if (canvas._ch && canvas._ch.series.some((s) => s.pts.some((p) => p[1] != null))) openChartModal(canvas._ch); });
+}
+
+/* ---------- chart pop-up: big chart, readout, drag to zoom, step, highest and lowest ---------- */
+let CM = null;
+function openChartModal(ch) {
+  let m = $("chartmodal");
+  if (!m) {
+    m = document.createElement("div"); m.id = "chartmodal"; m.className = "modal"; m.hidden = true;
+    m.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="cm-title">
+      <div class="modal-head"><h3 id="cm-title"></h3><button class="btn ghost" id="cm-close" aria-label="Close">Close</button></div>
+      <canvas class="chart big" id="cm-canvas"></canvas>
+      <div class="row cm-ctrl">
+        <button class="btn ghost" id="cm-prev" aria-label="Previous reading">◀</button>
+        <button class="btn ghost" id="cm-next" aria-label="Next reading">▶</button>
+        <button class="btn ghost" id="cm-max">Highest</button>
+        <button class="btn ghost" id="cm-min">Lowest</button>
+        <button class="btn ghost" id="cm-reset">Show all</button>
+      </div>
+      <div class="cm-stats" id="cm-stats"></div>
+      <p class="small muted">Drag across the chart to zoom into that stretch. Tap or hover to read a value; ◀ ▶ (or the arrow keys) step through readings.</p></div>`;
+    document.body.appendChild(m);
+    const cv = $("cm-canvas");
+    m.addEventListener("click", (e) => { if (e.target === m) closeChartModal(); });
+    $("cm-close").onclick = closeChartModal;
+    $("cm-prev").onclick = () => cmStep(-1);
+    $("cm-next").onclick = () => cmStep(1);
+    $("cm-max").onclick = () => cmExtreme(1);
+    $("cm-min").onclick = () => cmExtreme(-1);
+    $("cm-reset").onclick = () => { CM.x0 = CM.full[0]; CM.x1 = CM.full[1]; cmDraw(); };
+    const tsAt = (e) => { const c = cv._ch, r = cv.getBoundingClientRect(); return c.x0 + ((e.clientX - r.left - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0); };
+    let drag = null;
+    cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); drag = { x: e.clientX - r.left, ts: tsAt(e) }; });
+    cv.addEventListener("pointermove", (e) => {
+      const r = cv.getBoundingClientRect(), px = e.clientX - r.left;
+      if (drag && Math.abs(px - drag.x) > 8) { cv._sel = [drag.x, px]; cv._cur = null; }
+      else if (!drag && e.pointerType !== "mouse") return;
+      else if (!drag || Math.abs(px - drag.x) <= 8) cv._cur = tsAt(e);
+      redraw(cv); cmStats();
+    });
+    cv.addEventListener("pointerup", (e) => {
+      if (drag && cv._sel) {
+        const a = drag.ts, b = tsAt(e);
+        if (Math.abs(b - a) > 1) { CM.x0 = Math.max(CM.full[0], Math.min(a, b)); CM.x1 = Math.min(CM.full[1], Math.max(a, b)); }
+        cv._sel = null; cmDraw();
+      } else if (drag) { cv._cur = drag.ts; redraw(cv); cmStats(); }
+      drag = null;
+    });
+    document.addEventListener("keydown", (e) => {
+      if (m.hidden) return;
+      if (e.key === "Escape") closeChartModal();
+      if (e.key === "ArrowLeft") { e.preventDefault(); cmStep(-1); }
+      if (e.key === "ArrowRight") { e.preventDefault(); cmStep(1); }
+    });
+  }
+  const series = ch.series.map((s) => ({ ...s, pts: s.pts.slice() }));
+  const xs = series.flatMap((s) => s.pts.filter((p) => p[1] != null).map((p) => p[0]));
+  const o = { ...ch.opt }; delete o.xlabels;
+  CM = { series, opt: o, full: [Math.min(...xs), Math.max(...xs)] };
+  CM.x0 = CM.full[0]; CM.x1 = CM.full[1];
+  setText("cm-title", (o.title || "Chart") + (o.unit ? ` (${o.unit})` : ""));
+  m.hidden = false; document.body.style.overflow = "hidden";
+  $("cm-canvas")._cur = null;
+  requestAnimationFrame(cmDraw);
+  $("cm-close").focus();
+}
+function closeChartModal() { const m = $("chartmodal"); if (m) m.hidden = true; document.body.style.overflow = ""; }
+function cmDraw() {
+  const cv = $("cm-canvas");
+  lineChart(cv, CM.series, { ...CM.opt, x0: CM.x0, x1: CM.x1, xlabels: [fmtT(CM.x0), fmtT(CM.x1)], gap: Math.max(CM.opt.gap || 6, 6) });
+  cmStats();
+}
+function cmVisible(s) { return s.pts.filter((p) => p[1] != null && p[0] >= CM.x0 && p[0] <= CM.x1); }
+function cmStats() {
+  const o = CM.opt, cv = $("cm-canvas");
+  let html = CM.series.map((s, i) => {
+    const v = cmVisible(s); if (!v.length) return "";
+    let lo = v[0], hi = v[0], sum = 0; for (const p of v) { if (p[1] < lo[1]) lo = p; if (p[1] > hi[1]) hi = p; sum += p[1]; }
+    const name = (o.names || [])[i];
+    return `<div><span class="sw" style="background:${s.color}"></span>${name ? esc(name) + ": " : ""}lowest <b>${esc(fmtVal(lo[1], o))}</b> at ${fmtT(lo[0])}, highest <b>${esc(fmtVal(hi[1], o))}</b> at ${fmtT(hi[0])}, average <b>${esc(fmtVal(sum / v.length, o))}</b></div>`;
+  }).join("");
+  const span = CM.x1 - CM.x0;
+  html += `<div class="muted">Showing ${fmtT(CM.x0)} to ${fmtT(CM.x1)} (${dur(span)})${span < CM.full[1] - CM.full[0] - 1 ? ", zoomed" : ""}</div>`;
+  setHTML("cm-stats", html);
+}
+function cmStep(dir) {
+  const cv = $("cm-canvas"), v = cmVisible(CM.series[0]); if (!v.length) return;
+  let i = cv._cur == null ? (dir > 0 ? -1 : v.length) : v.findIndex((p) => p[0] >= cv._cur - 1e-6);
+  if (i < 0) i = dir > 0 ? -1 : v.length;
+  if (cv._cur != null && v[i] && Math.abs(v[i][0] - cv._cur) > 1e-6 && dir < 0) i++;
+  i = Math.max(0, Math.min(v.length - 1, i + dir));
+  cv._cur = v[i][0]; redraw(cv); cmStats();
+}
+function cmExtreme(sign) {
+  const cv = $("cm-canvas"), v = cmVisible(CM.series[0]); if (!v.length) return;
+  let best = v[0]; for (const p of v) if (sign > 0 ? p[1] > best[1] : p[1] < best[1]) best = p;
+  cv._cur = best[0]; redraw(cv); cmStats();
 }
 function barChart(canvas, items, opt = {}) {
   const [g, w, h] = prep(canvas);
@@ -261,10 +405,12 @@ async function renderHistory() {
     cv.parentElement.hidden = !has && H.length > 0;
     const opt = { ...opt0, min: c.min, max: c.max, zero: c.zero, band: c.band, minSpan: c.span };
     if (c.trims) {
-      lineChart(cv, [{ pts: H.map((p) => [p.ts, p.stft]), color: css("--accent") }, { pts: H.map((p) => [p.ts, p.ltft]), color: css("--series2") }], { ...opt, zero: true });
+      lineChart(cv, [{ pts: H.map((p) => [p.ts, p.stft]), color: css("--accent") }, { pts: H.map((p) => [p.ts, p.ltft]), color: css("--series2") }], { ...opt, zero: true, title: c.t, unit: c.u, dp: 1, names: ["Short term", "Long term"] });
+      interactive(cv);
       const l = H[H.length - 1]; setText("cl-trims", l ? `${num(l.stft, 1)} / ${num(l.ltft, 1)} %` : "");
     } else {
-      lineChart(cv, [{ pts: H.map((p) => [p.ts, p[c.k]]), color: css(c.c) }], opt);
+      lineChart(cv, [{ pts: H.map((p) => [p.ts, p[c.k]]), color: css(c.c) }], { ...opt, title: c.t, unit: c.u, dp: c.u === "V" || c.u === "L/h" ? 2 : 0 });
+      interactive(cv);
       let l = H.length ? H[H.length - 1][c.k] : null;
       if (chartSrc !== "live" && c.k === "speed") l = Math.max(0, ...H.map((p) => p.speed || 0));
       setText("cl-" + c.k, l == null ? "" : `${chartSrc !== "live" && c.k === "speed" ? "top " : ""}${num(l, c.u === "V" || c.u === "L/h" ? 2 : 0)} ${c.u}`);
@@ -328,8 +474,9 @@ async function showTrip(id, quiet) {
     <div class="chartbox mt"><div class="lbl"><span>Engine speed</span></div><canvas class="chart" id="tc-rpm"></canvas></div>`;
   if (!quiet || box._id !== id) { box.innerHTML = html; box._id = id; }
   const lab = samples.length ? [new Date(samples[0].ts * 1000).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }), new Date(samples[samples.length - 1].ts * 1000).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })] : null;
-  lineChart($("tc-speed"), [{ pts: samples.map((p) => [p.ts, p.speed]), color: css("--accent") }], { zero: true, xlabels: lab, gap: 30 });
-  lineChart($("tc-rpm"), [{ pts: samples.map((p) => [p.ts, p.rpm]), color: css("--accent") }], { zero: true, xlabels: lab, gap: 30 });
+  lineChart($("tc-speed"), [{ pts: samples.map((p) => [p.ts, p.speed]), color: css("--accent") }], { zero: true, xlabels: lab, gap: 30, title: "Speed", unit: "km/h", dp: 0 });
+  lineChart($("tc-rpm"), [{ pts: samples.map((p) => [p.ts, p.rpm]), color: css("--accent") }], { zero: true, xlabels: lab, gap: 30, title: "Engine speed", unit: "rpm", dp: 0 });
+  interactive($("tc-speed")); interactive($("tc-rpm"));
 }
 $("triptbl").addEventListener("click", (e) => { const r = e.target.closest("tr[data-id]"); if (r) showTrip(+r.dataset.id); });
 $("priceform").addEventListener("submit", async (e) => {
