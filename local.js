@@ -80,6 +80,31 @@
     }
   }
 
+  class AndroidLink {              // the Android app's Bluetooth serial link (window.AndroidSerial, see android/)
+    constructor(address) { this.address = address; this.buf = ""; this.waiter = null; this.closed = true; }
+    open() {
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => { window.__androidSerial = null; reject(new LinkError("The scanner did not answer the Bluetooth connection")); }, 20000);
+        window.__androidSerial = {
+          onOpen: () => { clearTimeout(t); this.closed = false; resolve(); },
+          onData: (s) => { this.buf += s; if (this.waiter) this.waiter(); },
+          onClose: (why) => { clearTimeout(t); const was = this.closed; this.closed = true; this.why = why; if (this.waiter) this.waiter(); if (was) reject(new LinkError(why)); },
+        };
+        window.AndroidSerial.connect(this.address);
+      });
+    }
+    async write(s) { if (this.closed || !window.AndroidSerial.write(s)) { this.closed = true; throw new LinkError(this.why || "Bluetooth link closed"); } }
+    take() { const b = this.buf; this.buf = ""; return b; }
+    async read(timeoutMs) {
+      if (!this.buf && !this.closed) await new Promise((r) => { this.waiter = r; setTimeout(r, timeoutMs); });
+      this.waiter = null;
+      if (this.closed && !this.buf) throw new LinkError(this.why || "Bluetooth link to the scanner was lost");
+      return this.take();
+    }
+    async close() { this.closed = true; try { window.AndroidSerial.close(); } catch (e) {} }
+  }
+  const IS_ANDROID = typeof window !== "undefined" && !!window.AndroidSerial;
+
   class SimLink {                   // simulated SX4 (CAN 11/500, same PIDs and quirks as the real one)
     constructor() { this.t0 = now() - 400; this.out = ""; this.closed = true; this.h = true; }
     async open() { this.closed = false; }
@@ -583,7 +608,7 @@
   async function drop(state, msg) { note("warn", msg); C.state = state; C.state_msg = msg; C.since = null; markStale(); try { await C.elm.close(); } catch (e) {} }
   async function connect() {
     C.state = "connecting"; C.state_msg = C.sim ? "Connecting to the simulated car" : "Connecting to the scanner";
-    const link = C.sim ? new SimLink() : new SerialLink(C.port);
+    const link = C.sim ? new SimLink() : IS_ANDROID ? new AndroidLink(C.port) : new SerialLink(C.port);
     const prevStats = C.elm && C.elm.stats;
     C.elm = new ELM(link); if (prevStats) C.elm.stats = prevStats;
     try { C.info = await C.elm.connect(SETTINGS.protocol || null); }
@@ -878,7 +903,31 @@
   }
 
   /* ---------------- start up ---------------- */
+  function pickAndroidDevice() {
+    return new Promise((resolve, reject) => {
+      let list; try { list = JSON.parse(window.AndroidSerial.devices()); } catch (e) { list = []; }
+      if (list.error) return reject(new Error(list.error));
+      if (!list.length) return reject(new Error("No paired Bluetooth devices. Pair the scanner in Android Bluetooth settings first."));
+      const m = document.createElement("div"); m.className = "modal";
+      m.innerHTML = `<div class="modal-box" style="max-width:420px"><div class="modal-head"><h3>Choose your scanner</h3><button class="btn ghost" data-x>Cancel</button></div>
+        ${list.map((d, i) => `<div class="row"><button class="btn ghost" style="flex:1;text-align:left" data-i="${i}">${d.name.replace(/[<>&"]/g, "")} <span class="muted small">${d.address}</span></button></div>`).join("")}</div>`;
+      document.body.appendChild(m);
+      m.addEventListener("click", (e) => {
+        const b = e.target.closest("button"); if (!b && e.target !== m) return;
+        m.remove();
+        if (b && b.dataset.i != null) resolve(list[+b.dataset.i].address); else reject(Object.assign(new Error("cancelled"), { name: "NotFoundError" }));
+      });
+    });
+  }
   async function choosePort() {
+    if (IS_ANDROID) {
+      const address = await pickAndroidDevice();
+      C.port = address; C.sim = false; await saveSettings({ android_address: address });
+      if (C.elm) await C.elm.close(); C.elm = null;
+      note("info", "Scanner chosen: " + address);
+      keepAwake();
+      return;
+    }
     if (!("serial" in navigator)) throw new Error("This browser cannot reach Bluetooth scanners. Use Chrome 138 or newer (not Samsung Internet).");
     const port = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP], filters: [{ bluetoothServiceClassId: SPP }] });
     C.port = port; C.sim = false; if (C.elm) await C.elm.close(); C.elm = null;
@@ -911,15 +960,16 @@
     for (const t of await DB.all("trips")) if (t.open) { t.open = 0; await DB.put("trips", t); }
     C.hist = (await DB.byIndex("samples", "ts", IDBKeyRange.lowerBound(now() - 900))).sort((a, b) => a.ts - b.ts);
     C.sim = new URLSearchParams(location.search).has("sim");
-    if (!C.sim && "serial" in navigator) { const ports = await navigator.serial.getPorts(); if (ports.length) { C.port = ports[0]; keepAwake(); } }
-    if (!C.sim && !("serial" in navigator)) C.state_msg = "This browser cannot reach Bluetooth scanners. Open this page in Chrome 138 or newer.";
+    if (!C.sim && IS_ANDROID && SETTINGS.android_address) { C.port = SETTINGS.android_address; keepAwake(); }
+    if (!C.sim && !IS_ANDROID && "serial" in navigator) { const ports = await navigator.serial.getPorts(); if (ports.length) { C.port = ports[0]; keepAwake(); } }
+    if (!C.sim && !IS_ANDROID && !("serial" in navigator)) C.state_msg = "This browser cannot reach Bluetooth scanners. Open this page in Chrome 138 or newer.";
     run();
     refreshPrice(false); setInterval(() => refreshPrice(false), 3600 * 1000);
   }
   // Node tests load this file without a browser and only use the pure functions.
-  const TEST = { roughRunning, crankVerdict, loadTables, parseFrames, engine, checkSafe, parseDtcs, monitors, describe, gearOf, fuelRate, bitmap, rnd, SimLink, ELM, Gears,
+  const TEST = { AndroidLink, roughRunning, crankVerdict, loadTables, parseFrames, engine, checkSafe, parseDtcs, monitors, describe, gearOf, fuelRate, bitmap, rnd, SimLink, ELM, Gears,
     decode: (pid, d) => M[pid][3](d), get M() { return M; }, get LEN() { return LEN; }, setSettings: (s) => { SETTINGS = { ...SETTINGS, ...s }; } };
   if (typeof window === "undefined") { module.exports = TEST; return; }
   window.LOCAL_API = { api, ready: init(), choosePort, exportData, get sim() { return C.sim; } };
-  if (typeof navigator !== "undefined" && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (typeof navigator !== "undefined" && !IS_ANDROID && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

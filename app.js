@@ -914,9 +914,12 @@ function setupLocal() {
   form.outerHTML = `<div class="row"><button class="btn" id="pickport">Choose scanner</button></div>
     <p class="small muted">Data is stored on this tablet only. Download an encrypted backup now and then (below).</p>`;
   $("pickport").onclick = btn.onclick;
+  const native = !!window.AndroidSerial;
   $("c-tips").innerHTML = `<li>Pair the scanner once in Android Settings, Connections, Bluetooth (PIN 1234 or 0000), then tap Connect scanner here.</li>
-    <li>Use Chrome. Samsung Internet cannot reach Bluetooth scanners.</li>
-    <li>Keep this page on screen, for example in split screen next to navigation. Android pauses pages in the background and logging stops.</li>
+    ${native ? `<li>The SX4 OBD app keeps logging with the screen off or navigation in front; a notification shows while it does. Back hides the app without stopping it.</li>
+    <li>If Android asks, allow Nearby devices (for Bluetooth) and notifications. In Battery settings, set SX4 OBD to Unrestricted so Android never stops it during a drive.</li>`
+    : `<li>Use Chrome. Samsung Internet cannot reach Bluetooth scanners.</li>
+    <li>Keep this page on screen, for example in split screen next to navigation. Android pauses pages in the background and logging stops. The SX4 OBD Android app does not have this limit.</li>`}
     <li>Only one device can use the scanner at a time: close the Mac app or other OBD apps.</li>
     <li>The app reconnects by itself. A drop while cranking the engine is normal.</li>`;
 }
