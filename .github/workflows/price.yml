@@ -1,0 +1,20 @@
+name: Chennai petrol price
+on:
+  schedule:
+    - cron: "45 0 * * *"      # 06:15 IST, after the daily 6 am price revision
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 update_price.py
+      - name: Commit if the price changed
+        run: |
+          git config user.name "price-bot"
+          git config user.email "price-bot@users.noreply.github.com"
+          git add price/chennai-petrol.json
+          git diff --cached --quiet || git commit -m "Chennai petrol price $(date -u +%F)"
+          git push
