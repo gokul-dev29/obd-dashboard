@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SX4 OBD Dashboard</title>
+<link rel="stylesheet" href="app.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d7a63">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="title">SX4 OBD Dashboard</div>
+    <div class="sub" id="carname">Maruti Suzuki SX4 ZXi (2010)</div>
+  </div>
+  <div class="status">
+    <span class="pill" id="pill"><span class="dot"></span><span id="pilltext">Starting</span></span>
+    <span class="chip" id="mil" hidden>Check engine light ON</span>
+    <span class="meta" id="hdrvolt"></span>
+    <span class="meta" id="hdrproto"></span>
+    <button class="btn ghost" id="reconnect">Reconnect</button>
+    <button class="btn ghost" id="stopapp" title="Stop the dashboard and the Bluetooth bridge">Stop</button>
+  </div>
+</header>
+<nav class="tabs" id="tabs">
+  <a href="#live" data-tab="live">Live</a>
+  <a href="#trips" data-tab="trips">Trips</a>
+  <a href="#health" data-tab="health">Health</a>
+  <a href="#hidden" data-tab="hidden">Hidden data</a>
+  <a href="#connection" data-tab="connection">Connection</a>
+</nav>
+<div class="banner" id="banner" hidden></div>
+<main>
+  <!-- LIVE -->
+  <section id="tab-live" class="tab">
+    <div class="grid live-top">
+      <div class="card gauges">
+        <div class="gauge" id="g-speed"></div>
+        <div class="gauge" id="g-rpm"></div>
+        <div class="gear"><div class="lbl">Gear</div><div class="big" id="gear">–</div><div class="lbl gearnote" id="gearnote"></div></div>
+      </div>
+      <div class="card trip-now">
+        <h3>This trip</h3>
+        <div class="kv4">
+          <div><div class="lbl">Distance</div><div class="val" id="t-km">–</div></div>
+          <div><div class="lbl">Fuel used</div><div class="val" id="t-fuel">–</div></div>
+          <div><div class="lbl">Cost</div><div class="val" id="t-cost">–</div></div>
+          <div><div class="lbl">Mileage</div><div class="val" id="t-kmpl">–</div></div>
+          <div><div class="lbl">Driving time</div><div class="val" id="t-time">–</div></div>
+          <div><div class="lbl">Idling</div><div class="val" id="t-idle">–</div></div>
+          <div><div class="lbl">Top speed</div><div class="val" id="t-top">–</div></div>
+          <div><div class="lbl">Average speed</div><div class="val" id="t-avg">–</div></div>
+          <div><div class="lbl">Top speed ever</div><div class="val" id="t-record">–</div></div>
+        </div>
+        <div class="note" id="t-note"></div>
+      </div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="card">
+      <div class="card-head"><h3 id="charttitle">Last 5 minutes</h3><span class="muted" id="histnote"></span></div>
+      <div class="seg" id="chartsrc"></div>
+      <div class="charts" id="charts"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Every live reading</h3><span class="muted">All values the engine computer reports, refreshed continuously</span></div>
+      <div class="scrollx"><table class="tbl" id="alltbl"></table></div>
+    </div>
+  </section>
+
+  <!-- TRIPS -->
+  <section id="tab-trips" class="tab" hidden>
+    <div class="tiles" id="trip-kpis"></div>
+    <div class="card">
+      <div class="card-head"><h3>Daily fuel cost, last 30 days</h3><span class="muted" id="pricenote"></span></div>
+      <canvas class="chart tall" id="dailychart"></canvas>
+    </div>
+    <div class="grid two">
+      <div class="card">
+        <div class="card-head"><h3>Trips</h3><span class="muted">Click a trip for details</span></div>
+        <div class="scrollbox"><table class="tbl click" id="triptbl"></table></div>
+      </div>
+      <div class="card" id="tripdetail"><h3>Trip details</h3><p class="muted">Pick a trip from the list.</p></div>
+    </div>
+    <div class="grid two">
+      <div class="card">
+        <h3>Fuel price</h3>
+        <p class="muted" id="pricesrc"></p>
+        <form class="row" id="priceform">
+          <label>₹ per litre <input id="price" type="text" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn">Save</button>
+        </form>
+        <p class="muted small">Trip costs use the price at the time of the trip.</p>
+      </div>
+      <div class="card">
+        <h3>Fill-up (improves accuracy)</h3>
+        <p class="muted small">Fill the tank to full each time and enter the litres here. Your car does not report fuel used, so the app works it out from air flow. Each fill-up compares that estimate with the pump and corrects it.</p>
+        <form class="row" id="fillform">
+          <label>Litres <input id="fill-l" type="text" inputmode="decimal" autocomplete="off"></label>
+          <label>₹ per litre <input id="fill-p" type="text" inputmode="decimal" autocomplete="off" placeholder="optional"></label>
+          <button class="btn">Add fill-up</button>
+        </form>
+        <div class="muted small" id="fillinfo"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HEALTH -->
+  <section id="tab-health" class="tab" hidden>
+    <div class="card summary" id="h-summary"></div>
+    <div id="h-codes"></div>
+    <div class="card">
+      <div class="card-head"><h3>Checks</h3><span class="muted" id="h-data"></span></div>
+      <div class="scrollx"><table class="tbl" id="h-checks"></table></div>
+    </div>
+    <div class="grid two">
+      <div class="card"><h3>Emission self-tests (readiness)</h3><div id="h-mon"></div></div>
+      <div class="card"><h3>Freeze frame</h3><p class="muted small">Engine conditions saved at the moment the first stored fault happened.</p><div id="h-freeze"></div></div>
+    </div>
+    <div class="card"><h3>Known points for the SX4 (M16A)</h3><ul id="h-notes"></ul></div>
+  </section>
+
+  <!-- HIDDEN -->
+  <section id="tab-hidden" class="tab" hidden>
+    <div class="grid two">
+      <div class="card"><h3>Vehicle and ECU</h3><div id="x-info"></div></div>
+      <div class="card"><h3>On-board test results (mode 06)</h3>
+        <p class="muted small">Raw results of the engine computer's own self-tests (O2 sensors, catalyst, misfire). Not every car shares these.</p>
+        <button class="btn" id="m06">Read test results</button>
+        <div id="x-m06"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Suzuki manufacturer data</h3><span class="muted">Data blocks generic OBD apps never show</span></div>
+      <p class="muted small">Suzuki engine computers of this era keep extra data blocks behind KWP2000 service 21 ("read data by local id"). The scan asks for each of the 256 block numbers once. It only reads; it changes nothing in the car. Bytes that move are highlighted, and the app guesses what they are by matching them against known readings while you drive.</p>
+      <div class="row">
+        <button class="btn" id="scan">Scan service 21</button>
+        <button class="btn ghost" id="scan22">Scan service 22</button>
+        <button class="btn ghost" id="scanstop">Stop</button>
+        <label class="check"><input type="checkbox" id="watch"> Keep reading found blocks live</label>
+      </div>
+      <div class="progress" id="scanprog" hidden><div id="scanbar"></div></div>
+      <div id="x-mfr"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Every supported PID, raw</h3><span class="muted" id="x-pidcount"></span></div>
+      <div class="scrollx"><table class="tbl mono" id="x-pids"></table></div>
+    </div>
+    <div class="card">
+      <h3>Console (read-only)</h3>
+      <p class="muted small">Send a raw request, for example <code>0105</code>, <code>2101</code>, <code>ATRV</code>. Commands that clear codes or change anything in the car are refused.</p>
+      <form class="row" id="rawform"><input id="rawcmd" class="mono" type="text" placeholder="0100" autocomplete="off" spellcheck="false"><button class="btn">Send</button></form>
+      <pre class="console" id="rawout"></pre>
+    </div>
+  </section>
+
+  <!-- CONNECTION -->
+  <section id="tab-connection" class="tab" hidden>
+    <div class="tiles" id="c-tiles"></div>
+    <div class="grid two">
+      <div class="card"><h3>Event log</h3><div class="scrollbox"><table class="tbl" id="c-log"></table></div></div>
+      <div class="card"><h3>Scanner port</h3>
+        <form class="row" id="portform"><input id="port" class="mono" type="text" autocomplete="off" spellcheck="false"><button class="btn">Save</button></form>
+        <h3 class="mt">If it keeps disconnecting</h3>
+        <ul class="small" id="c-tips">
+          <li>The port <code>bridge</code> uses the OBD Bridge app, which talks to the scanner directly and is the most reliable on this Mac. <code>/dev/cu.OBDII</code> and <code>tcp://host:35000</code> (Wi-Fi scanners) also work.</li>
+          <li>Only one program can use the scanner. Close other OBD apps and any <code>screen</code> session.</li>
+          <li>Keep the laptop within a couple of metres; car bodies block Bluetooth.</li>
+          <li>The app reconnects by itself. A drop while cranking the engine is normal: cheap scanners reboot when the battery voltage dips.</li>
+          <li>If it never connects, turn the ignition off and on, or unplug the scanner for 10 seconds.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" hidden></div>
+<script src="local.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

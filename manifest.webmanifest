@@ -1,0 +1,25 @@
+{
+ "name": "SX4 OBD Dashboard",
+ "short_name": "SX4 OBD",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#111413",
+ "theme_color": "#0d7a63",
+ "description": "Live engine data, trips, fuel cost and health for the SX4 from an ELM327 Bluetooth scanner.",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any maskable"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}
