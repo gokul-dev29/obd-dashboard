@@ -437,9 +437,17 @@ function renderHeader() {
 let selTrip = null;
 async function renderTrips() {
   const T = await api("/api/trips");
-  const k = (t, x) => `<div class="tile"><div class="lbl">${t}</div><div class="val">${inr(x.cost)}</div><div class="sub2">${num(x.km, 1)} km · ${num(x.fuel_l, 1)} L · ${x.kmpl ? num(x.kmpl, 1) + " km/l" : "– km/l"}</div></div>`;
+  const k = (t, x) => `<div class="tile"><div class="lbl">${t}</div><div class="val">${inr(x.cost)}</div>
+    <div class="sub2">${num(x.km, 1)} km · ${num(x.fuel_l, 2)} L</div>
+    <div class="sub2">Running ${x.run_kmpl ? num(x.run_kmpl, 1) + " km/l" : "–"}</div>
+    <div class="sub2">Idling ${num(x.idle_l, 2)} L · ${inr(x.idle_cost)}</div></div>`;
+  const A = T.all;
   setHTML("trip-kpis", k("Last 7 days", T.week) + k("Last 30 days", T.month) + k("All time", T.all) +
     `<div class="tile"><div class="lbl">Top speed ever</div><div class="val">${T.record && T.record.max_speed ? num(T.record.max_speed) + " km/h" : "–"}</div><div class="sub2">${T.record && T.record.start ? "On " + when(T.record.start) : "No trips yet"}</div></div>` +
+    `<div class="tile" title="Distance divided by the fuel burnt while moving. Idling is left out."><div class="lbl">Running mileage</div><div class="val">${A.run_kmpl ? num(A.run_kmpl, 1) + " km/l" : "–"}</div>
+      <div class="sub2">Driving only · ${A.kmpl ? "with idling " + num(A.kmpl, 1) + " km/l" : "all time"}</div></div>` +
+    `<div class="tile" title="Fuel burnt with the engine running and the car stopped."><div class="lbl">Idling</div><div class="val">${num(A.idle_l, 2)} L · ${inr(A.idle_cost)}</div>
+      <div class="sub2">${dur(A.idle_s)} idle · ${A.idle_lph ? num(A.idle_lph, 2) + " L/h" : "– L/h"}</div></div>` +
     `<div class="tile"><div class="lbl">Trips logged</div><div class="val">${T.all.trips}</div><div class="sub2">Claimed mileage about 15 km/l</div></div>`);
   barChart($("dailychart"), T.daily.map((d) => ({ v: d.cost, label: d.date.slice(8) + "/" + d.date.slice(5, 7) })), { fmt: (v) => "₹" + Math.round(v) });
   const st = S ? S.settings : {};

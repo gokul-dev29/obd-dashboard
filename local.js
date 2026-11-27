@@ -692,8 +692,13 @@
     const trips = (await DB.all("trips")).filter((t) => t.distance_km > 0.05 || t.open || t.end - t.start > 60).sort((a, b) => b.start - a.start);
     if (C.trip) { const i = trips.findIndex((t) => t.id === C.trip.id); const live = {}; for (const k in C.trip) if (!k.startsWith("_")) live[k] = C.trip[k]; if (i >= 0) trips[i] = live; }
     const t0 = now(), day = 86400;
-    const tot = (since) => { const s = trips.filter((t) => t.start >= since), km = s.reduce((a, t) => a + (t.distance_km || 0), 0), f = s.reduce((a, t) => a + (t.fuel_l || 0), 0);
-      return { trips: s.length, km: r(km), fuel_l: r(f, 2), cost: Math.round(s.reduce((a, t) => a + (t.cost || 0), 0)), kmpl: f > 0.2 ? r(km / f) : null }; };
+    const tot = (since) => {     // idling split out: running mileage counts only fuel burnt while moving
+      const s = trips.filter((t) => t.start >= since), sum = (f) => s.reduce((a, t) => a + (f(t) || 0), 0);
+      const km = sum((t) => t.distance_km), f = sum((t) => t.fuel_l), il = sum((t) => t.idle_fuel_l), is = sum((t) => t.idle_s), dl = Math.max(f - il, 0);
+      return { trips: s.length, km: r(km), fuel_l: r(f, 2), cost: Math.round(sum((t) => t.cost)), kmpl: f > 0.2 ? r(km / f) : null,
+        drive_l: r(dl, 2), run_kmpl: dl > 0.1 && km > 0.5 ? r(km / dl) : null, idle_l: r(il, 2), idle_s: Math.round(is),
+        idle_cost: Math.round(sum((t) => (t.idle_fuel_l || 0) * (t.fuel_price || 0))), idle_lph: is > 60 ? r(il / (is / 3600), 2) : null };
+    };
     const daily = {};
     for (const t of trips) if (t.start >= t0 - 30 * day) { const d = new Date(t.start * 1000), key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       const e = daily[key] || (daily[key] = { date: key, km: 0, cost: 0, fuel_l: 0 }); e.km += t.distance_km || 0; e.cost += t.cost || 0; e.fuel_l += t.fuel_l || 0; }
