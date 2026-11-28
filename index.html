@@ -6,9 +6,20 @@
 <title>SX4 OBD Dashboard</title>
 <link rel="stylesheet" href="app.css">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#0d7a63">
-<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<script>
+  // apply the saved theme before the page paints (see applyTheme in app.js)
+  (function () { try {
+    var g = function (k, d) { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; };
+    var r = document.documentElement, h = new Date().getHours(), skin = g("sx4.skin", "graphite");
+    if (g("sx4.night", "off") === "on" && (h >= 19 || h < 6)) skin = "night";
+    r.dataset.skin = skin; var m = g("sx4.mode", "auto"); if (m !== "auto") r.dataset.theme = m;
+    r.style.zoom = g("sx4.size", "1");
+  } catch (e) {} })();
+</script>
 </head>
 <body>
 <header class="top">
@@ -33,6 +44,7 @@
   <a href="#health" data-tab="health">Health</a>
   <a href="#hidden" data-tab="hidden">Hidden data</a>
   <a href="#connection" data-tab="connection">Connection</a>
+  <a href="#settings" data-tab="settings">Settings</a>
 </nav>
 <div class="alertbar" id="alertbar" role="alert" hidden><span id="alerttext"></span><button class="btn" id="alertok">OK</button></div>
 <div class="banner" id="banner" hidden></div>
@@ -61,6 +73,20 @@
         </div>
         <div class="idlenudge" id="idlenudge" hidden></div>
         <div class="note" id="t-note"></div>
+      </div>
+    </div>
+    <div class="card" id="perfcard">
+      <div class="card-head"><h3>Performance</h3><span class="muted small">Torque and power are estimated from engine load and rpm: this car does not report them</span></div>
+      <div class="perf">
+        <div class="gauge" id="g-torque"></div>
+        <div class="gauge" id="g-power"></div>
+        <div class="perfside">
+          <div class="lbl">Acceleration (forward +, braking −)</div>
+          <div class="gbar"><span class="mid"></span><i id="accbar"></i></div>
+          <div><b id="accval">–</b> <span class="muted small" id="accpeak"></span></div>
+          <div class="lbl mt">0 to 100 km/h</div>
+          <div><b id="launchval">–</b> <span class="muted small" id="launchbest"></span></div>
+        </div>
       </div>
     </div>
     <div class="tilebar"><span class="muted small">Readings</span><button class="btn ghost" id="edittiles">Customize</button></div>
@@ -93,6 +119,24 @@
       </div>
     </div>
     <div class="idlenudge" id="d-idle" hidden></div>
+    <div class="card drvperf">
+      <div class="gball-wrap">
+        <svg viewBox="0 0 150 150" id="gball" role="img" aria-label="g-force circle">
+          <g fill="none" class="gring"><circle cx="75" cy="75" r="68"/><circle cx="75" cy="75" r="45"/><circle cx="75" cy="75" r="22"/><path d="M75 5V145M5 75H145"/></g>
+          <polyline id="gtrail" points="" fill="none" class="gtrail"/>
+          <circle id="gdot" cx="75" cy="75" r="8" class="gdot"/>
+          <text x="75" y="16" text-anchor="middle" class="gtxt">0.5 g</text>
+        </svg>
+        <div class="muted small" id="gsrc">Forward and braking from road speed</div>
+        <button class="btn ghost" id="gzero" type="button" hidden>Set level</button>
+      </div>
+      <div class="drvbars">
+        <div class="lbl">Torque <span class="est">ESTIMATED</span></div><div class="hb"><i id="d-tqbar"></i></div><b id="d-tq">–</b>
+        <div class="lbl mt">Power <span class="est">ESTIMATED</span></div><div class="hb"><i id="d-pwbar"></i></div><b id="d-pw">–</b>
+        <div class="lbl mt" id="d-gtext">–</div>
+        <div class="lbl mt">0 to 100 km/h</div><b id="d-launch">–</b>
+      </div>
+    </div>
     <div class="row"><button class="btn ghost" id="d-full">Full screen</button></div>
   </section>
 
@@ -109,29 +153,6 @@
         <div class="scrollbox"><table class="tbl click" id="triptbl"></table></div>
       </div>
       <div class="card" id="tripdetail"><h3>Trip details</h3><p class="muted">Pick a trip from the list.</p></div>
-    </div>
-    <div class="grid two">
-      <div class="card">
-        <h3>Fuel price</h3>
-        <p class="muted" id="pricesrc"></p>
-        <form class="row" id="priceform">
-          <label>₹ per litre <input id="price" type="text" inputmode="decimal" autocomplete="off"></label>
-          <button class="btn">Save</button>
-        </form>
-        <div class="row"><label class="check"><input type="checkbox" id="autoprice"> Update daily (Chennai petrol)</label>
-          <button class="btn ghost" id="pricenow" type="button">Get today's price</button></div>
-        <p class="muted small">Trip costs use the price at the time of the trip. Typing a price turns daily updates off.</p>
-      </div>
-      <div class="card">
-        <h3>Fill-up (improves accuracy)</h3>
-        <p class="muted small">Fill the tank to full each time and enter the litres here. Your car does not report fuel used, so the app works it out from air flow. Each fill-up compares that estimate with the pump and corrects it.</p>
-        <form class="row" id="fillform">
-          <label>Litres <input id="fill-l" type="text" inputmode="decimal" autocomplete="off"></label>
-          <label>₹ per litre <input id="fill-p" type="text" inputmode="decimal" autocomplete="off" placeholder="optional"></label>
-          <button class="btn">Add fill-up</button>
-        </form>
-        <div class="muted small" id="fillinfo"></div>
-      </div>
     </div>
   </section>
 
@@ -193,17 +214,7 @@
     <div class="tiles" id="c-tiles"></div>
     <div class="grid two">
       <div class="card"><h3>Event log</h3><div class="scrollbox"><table class="tbl" id="c-log"></table></div></div>
-      <div class="card"><h3>Scanner port</h3>
-        <form class="row" id="portform"><input id="port" class="mono" type="text" autocomplete="off" spellcheck="false"><button class="btn">Save</button></form>
-        <h3 class="mt">Backup and sync</h3>
-        <p class="small muted">Download an encrypted backup of trips, readings and fill-ups. Restoring merges it in: trips already here are kept and new ones are added, so the same file also moves trips between the tablet and the Mac.</p>
-        <div class="row"><label>Backup password <input id="bk-pass" type="password" autocomplete="new-password" placeholder="at least 6 characters"></label></div>
-        <div class="row"><button class="btn" id="bk-save" type="button">Download encrypted backup</button>
-          <label class="btn ghost filebtn">Restore or merge a backup<input id="bk-file" type="file" accept=".sx4backup,.json,application/json" hidden></label></div>
-        <h3 class="mt">Alerts</h3>
-        <p class="small muted">The dashboard warns with a banner, a sound and a vibration (tablet) for overheating, charging faults, new fault codes, over-revving and very lean fuel trims. Overheating keeps sounding until you tap OK.</p>
-        <div class="row"><button class="btn ghost" id="testsound">Test alert sound</button></div>
-        <h3 class="mt">If it keeps disconnecting</h3>
+      <div class="card"><h3>If it keeps disconnecting</h3>
         <ul class="small" id="c-tips">
           <li>The port <code>bridge</code> uses the OBD Bridge app, which talks to the scanner directly and is the most reliable on this Mac. <code>/dev/cu.OBDII</code> and <code>tcp://host:35000</code> (Wi-Fi scanners) also work.</li>
           <li>Only one program can use the scanner. Close other OBD apps and any <code>screen</code> session.</li>
@@ -211,6 +222,71 @@
           <li>The app reconnects by itself. A drop while cranking the engine is normal: cheap scanners reboot when the battery voltage dips.</li>
           <li>If it never connects, turn the ignition off and on, or unplug the scanner for 10 seconds.</li>
         </ul>
+      </div>
+    </div>
+  </section>
+  <!-- SETTINGS -->
+  <section id="tab-settings" class="tab" hidden>
+    <div class="settings">
+      <nav class="setnav" id="setnav">
+        <button class="on" data-set="appearance">Appearance</button>
+        <button data-set="fuel">Fuel and price</button>
+        <button data-set="alerts">Alerts and sound</button>
+        <button data-set="scanner">Scanner</button>
+        <button data-set="backup">Backup and sync</button>
+      </nav>
+      <div class="setbody">
+        <div class="setpanel" data-panel="appearance">
+          <h3>Theme</h3>
+          <div class="themepick" id="themepick"></div>
+          <div class="setrow"><b>Light or dark</b><div class="seg" id="seg-mode"><button data-v="auto">Automatic</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div>
+            <span class="muted small">Applies to Graphite; the other themes have fixed colours.</span></div>
+          <div class="setrow"><b>Night drive after sunset</b><div class="seg" id="seg-night"><button data-v="off">Off</button><button data-v="on">On</button></div>
+            <span class="muted small">Switches to Night drive between 7 pm and 6 am.</span></div>
+          <div class="setrow"><b>Text size</b><div class="seg" id="seg-size"><button data-v="1">Normal</button><button data-v="1.12">Large</button><button data-v="1.25">Extra large</button></div></div>
+          <p class="muted small">Each device remembers its own choice.</p>
+        </div>
+        <div class="setpanel" data-panel="fuel" hidden>
+          <h3>Fuel price</h3>
+        <p class="muted" id="pricesrc"></p>
+        <form class="row" id="priceform">
+          <label>₹ per litre <input id="price" type="text" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn">Save</button>
+        </form>
+        <div class="row"><label class="check"><input type="checkbox" id="autoprice"> Update daily (Chennai petrol)</label>
+          <button class="btn ghost" id="pricenow" type="button">Get today's price</button></div>
+        <p class="muted small">Trip costs use the price at the time of the trip. Typing a price turns daily updates off.</p>
+
+          <h3 class="mt">Fill-up (improves accuracy)</h3>
+        <p class="muted small">Fill the tank to full each time and enter the litres here. Your car does not report fuel used, so the app works it out from air flow. Each fill-up compares that estimate with the pump and corrects it.</p>
+        <form class="row" id="fillform">
+          <label>Litres <input id="fill-l" type="text" inputmode="decimal" autocomplete="off"></label>
+          <label>₹ per litre <input id="fill-p" type="text" inputmode="decimal" autocomplete="off" placeholder="optional"></label>
+          <button class="btn">Add fill-up</button>
+        </form>
+        <div class="muted small" id="fillinfo"></div>
+
+        </div>
+        <div class="setpanel" data-panel="alerts" hidden>
+          <h3>Alerts and sound</h3>
+          <div class="setrow"><b>Alert sound</b><div class="seg" id="seg-sound"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+        <p class="small muted">The dashboard warns with a banner, a sound and a vibration (tablet) for overheating, charging faults, new fault codes, over-revving and very lean fuel trims. Overheating keeps sounding until you tap OK.</p>
+        <div class="row"><button class="btn ghost" id="testsound">Test alert sound</button></div>
+
+        </div>
+        <div class="setpanel" data-panel="scanner" hidden>
+          <h3>Scanner port</h3>
+          <form class="row" id="portform"><input id="port" class="mono" type="text" autocomplete="off" spellcheck="false"><button class="btn">Save</button></form>
+        
+        </div>
+        <div class="setpanel" data-panel="backup" hidden>
+          <h3>Backup and sync</h3>
+        <p class="small muted">Download an encrypted backup of trips, readings and fill-ups. Restoring merges it in: trips already here are kept and new ones are added, so the same file also moves trips between the tablet and the Mac.</p>
+        <div class="row"><label>Backup password <input id="bk-pass" type="password" autocomplete="new-password" placeholder="at least 6 characters"></label></div>
+        <div class="row"><button class="btn" id="bk-save" type="button">Download encrypted backup</button>
+          <label class="btn ghost filebtn">Restore or merge a backup<input id="bk-file" type="file" accept=".sx4backup,.json,application/json" hidden></label></div>
+        
+        </div>
       </div>
     </div>
   </section>

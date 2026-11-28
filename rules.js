@@ -43,6 +43,48 @@ function shiftAdvice(gear, rpm, throttle, speed, ratios) {
   return "";
 }
 
+/* Estimated engine torque: this ECU does not report torque (PIDs 61 to 63), so it is calculated
+   load (0 to 100% of the air the engine can take at that rpm) times the M16A's full-load torque curve. */
+function torqueAt(rpm, curve) {
+  if (!curve || !curve.length || rpm == null) return null;
+  if (rpm <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) {
+    const [r0, t0] = curve[i - 1], [r1, t1] = curve[i];
+    if (rpm <= r1) return t0 + ((t1 - t0) * (rpm - r0)) / (r1 - r0);
+  }
+  return curve[curve.length - 1][1];
+}
+function estTorque(load, rpm, curve) {
+  if (load == null || rpm == null || rpm < 500) return null;
+  return Math.max(0, (load / 100) * torqueAt(rpm, curve));
+}
+const powerKw = (nm, rpm) => (nm == null || rpm == null ? null : (nm * rpm) / 9549);
+
+/* 0 to 60 and 0 to 100 km/h timer: arms after a full stop, aborts if the car slows down on the way */
+function makeLaunchTimer() {
+  const st = { phase: "idle", stopSince: null, t0: null, t60: null, last: 0, lastV: 0 };
+  return function update(t, v) {
+    let done = null;
+    if (v == null) return { phase: st.phase, done };
+    if (v < 1) {
+      st.stopSince = st.stopSince ?? t;
+      if (t - st.stopSince >= 1) { st.phase = "armed"; st.t0 = null; st.t60 = null; }
+    } else {
+      st.stopSince = null;
+      if (st.phase === "armed") { st.phase = "running"; st.t0 = st.last && st.lastV < 1 ? st.last : t; }
+      if (st.phase === "running") {
+        if (v < st.lastV - 3 || t - st.t0 > 60) st.phase = "idle";
+        else {
+          if (st.t60 == null && v >= 60) st.t60 = t - st.t0;
+          if (v >= 100) { done = { t60: st.t60, t100: t - st.t0 }; st.phase = "idle"; }
+        }
+      }
+    }
+    st.last = t; st.lastV = v;
+    return { phase: st.phase, elapsed: st.phase === "running" ? t - st.t0 : null, t60: st.t60, done };
+  };
+}
+
 /* Encrypted backup: AES-GCM with a key from the password (PBKDF2-SHA256, 250,000 rounds), gzip inside. */
 const BACKUP_FORMAT = "sx4-obd-backup";
 const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
@@ -75,4 +117,4 @@ async function decryptBackup(text, password) {
   return JSON.parse(new TextDecoder().decode(await gz(new Uint8Array(plain), "d")));
 }
 
-if (typeof module !== "undefined") module.exports = { leanVerdict, tripScore, shiftAdvice, encryptBackup, decryptBackup };
+if (typeof module !== "undefined") module.exports = { leanVerdict, tripScore, shiftAdvice, encryptBackup, decryptBackup, torqueAt, estTorque, powerKw, makeLaunchTimer };

@@ -36,7 +36,7 @@ function setHTML(el, html) { if (typeof el === "string") el = $(el); if (el && e
 let tab = "live";
 function route() {
   tab = (location.hash || "#live").slice(1);
-  if (!["live", "drive", "trips", "health", "hidden", "connection"].includes(tab)) tab = "live";
+  if (!["live", "drive", "trips", "health", "hidden", "connection", "settings"].includes(tab)) tab = "live";
   document.querySelectorAll(".tab").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   refreshTab(true);
@@ -260,7 +260,8 @@ function openChartModal(ch) {
 }
 const SIGNALS = {
   speed: { t: "Speed", u: "km/h", dp: 0 }, rpm: { t: "Engine speed", u: "rpm", dp: 0 }, coolant: { t: "Coolant", u: "°C", dp: 0 },
-  fuel_lph: { t: "Fuel flow", u: "L/h", dp: 2 }, stft: { t: "Short term fuel trim", u: "%", dp: 1 }, ltft: { t: "Long term fuel trim", u: "%", dp: 1 },
+  fuel_lph: { t: "Fuel flow", u: "L/h", dp: 2 }, torque: { t: "Torque (estimated)", u: "Nm", dp: 0 }, power: { t: "Power (estimated)", u: "kW", dp: 0 },
+  accel: { t: "Acceleration", u: "g", dp: 2 }, stft: { t: "Short term fuel trim", u: "%", dp: 1 }, ltft: { t: "Long term fuel trim", u: "%", dp: 1 },
   o2s1: { t: "Front O2 sensor", u: "V", dp: 2 }, o2s2: { t: "Rear O2 sensor", u: "V", dp: 2 }, load: { t: "Engine load", u: "%", dp: 0 },
   throttle: { t: "Throttle", u: "%", dp: 0 }, maf: { t: "Air flow", u: "g/s", dp: 1 }, map: { t: "Manifold pressure", u: "kPa", dp: 0 },
   timing: { t: "Ignition advance", u: "°", dp: 1 }, iat: { t: "Intake air", u: "°C", dp: 0 }, volt: { t: "Battery", u: "V", dp: 1 }, gear: { t: "Gear", u: "", dp: 0 },
@@ -491,7 +492,23 @@ const CHARTS = [
   { k: "o2s1", t: "Front O2 sensor", u: "V", c: "--accent", min: 0, max: 1 },
   { k: "map", t: "Manifold pressure", u: "kPa", c: "--accent", zero: true, span: 40 },
   { k: "load", t: "Engine load", u: "%", c: "--accent", min: 0, max: 100 },
+  { k: "torque", t: "Torque (estimated)", u: "Nm", c: "--accent", zero: true, span: 40 },
+  { k: "accel", t: "Acceleration", u: "g", c: "--accent", span: 0.4 },
 ];
+/* add estimated torque, power and acceleration to recorded rows (computed, not stored) */
+function addDerived(rows) {
+  const curve = TBL && TBL.profile.torque_curve;
+  let prev = null;
+  return rows.map((r) => {
+    const o = { ...r };
+    o.torque = curve ? estTorque(r.load, r.rpm, curve) : null;
+    o.power = powerKw(o.torque, r.rpm);
+    o.accel = null;
+    if (prev && r.speed != null && prev.speed != null) { const dt = r.ts - prev.ts; if (dt >= 0.4 && dt <= 5) o.accel = (r.speed - prev.speed) / 3.6 / dt / 9.81; }
+    if (r.speed != null) prev = r;
+    return o;
+  });
+}
 let chartSrc = "live";
 let recentTrips = [];
 async function renderChartSources() {
@@ -509,13 +526,13 @@ $("chartsrc").addEventListener("click", (e) => {
 async function renderHistory() {
   let H, opt0;
   if (chartSrc === "live") {
-    H = await api("/api/history?sec=300");
+    H = addDerived(await api("/api/history?sec=300"));
     const now = Date.now() / 1000;
     opt0 = { x0: now - 300, x1: now, xlabels: ["5 min ago", "now"], gap: 6 };
     setText("charttitle", "Last 5 minutes");
   } else {
     const r = await api("/api/trip?id=" + chartSrc);
-    H = r.samples || [];
+    H = addDerived(r.samples || []);
     const t = r.trip || {};
     const fmt = (x) => new Date(x * 1000).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
     opt0 = H.length ? { x0: H[0].ts, x1: H[H.length - 1].ts, xlabels: [fmt(H[0].ts), fmt(H[H.length - 1].ts)], gap: 30 } : {};
@@ -534,11 +551,11 @@ async function renderHistory() {
       interactive(cv);
       const l = H[H.length - 1]; setText("cl-trims", l ? `${num(l.stft, 1)} / ${num(l.ltft, 1)} %` : "");
     } else {
-      lineChart(cv, [{ pts: H.map((p) => [p.ts, p[c.k]]), color: css(c.c) }], { ...opt, title: c.t, unit: c.u, dp: c.u === "V" || c.u === "L/h" ? 2 : 0, src: { rows: H, key: c.k, tripId: chartSrc === "live" ? null : chartSrc } });
+      lineChart(cv, [{ pts: H.map((p) => [p.ts, p[c.k]]), color: css(c.c) }], { ...opt, title: c.t, unit: c.u, dp: c.u === "V" || c.u === "L/h" || c.u === "g" ? 2 : 0, src: { rows: H, key: c.k, tripId: chartSrc === "live" ? null : chartSrc } });
       interactive(cv);
       let l = H.length ? H[H.length - 1][c.k] : null;
       if (chartSrc !== "live" && c.k === "speed") l = Math.max(0, ...H.map((p) => p.speed || 0));
-      setText("cl-" + c.k, l == null ? "" : `${chartSrc !== "live" && c.k === "speed" ? "top " : ""}${num(l, c.u === "V" || c.u === "L/h" ? 2 : 0)} ${c.u}`);
+      setText("cl-" + c.k, l == null ? "" : `${chartSrc !== "live" && c.k === "speed" ? "top " : ""}${num(l, c.u === "V" || c.u === "L/h" || c.u === "g" ? 2 : 0)} ${c.u}`);
     }
   });
 }
@@ -654,6 +671,143 @@ async function renderHealth() {
   setHTML("h-notes", H.notes.map((n) => `<li>${esc(n)}</li>`).join(""));
   renderLean();
 }
+
+/* ---------- performance: estimated torque and power, acceleration, g-force, launch timer ---------- */
+const PERF = { lastV: null, lastT: null, acc: null, trip: null, peakA: 0, peakB: 0, launch: makeLaunchTimer(), launchMsg: "", motion: null, zero: null, trail: [] };
+function perfUpdate() {
+  if (!S || !TBL) return null;
+  const L = S.live, v = (k) => (L[k] && !L[k].stale ? L[k].value : null), sp = L.speed && !L.speed.stale ? L.speed : null;
+  const curve = TBL.profile.torque_curve, rpm = v("rpm"), tq = estTorque(v("load"), rpm, curve), kw = powerKw(tq, rpm);
+  const tripId = S.trip ? S.trip.id : null;
+  if (tripId !== PERF.trip) { PERF.trip = tripId; PERF.peakA = 0; PERF.peakB = 0; }
+  if (sp && sp.ts !== PERF.lastT) {
+    if (PERF.lastT != null) {
+      const dt = sp.ts - PERF.lastT;
+      if (dt >= 0.25 && dt <= 3) {
+        const a = (sp.value - PERF.lastV) / 3.6 / dt / 9.81;
+        PERF.acc = PERF.acc == null ? a : PERF.acc * 0.5 + a * 0.5;
+        if (S.trip) { PERF.peakA = Math.max(PERF.peakA, PERF.acc); PERF.peakB = Math.min(PERF.peakB, PERF.acc); }
+      }
+    }
+    PERF.lastT = sp.ts; PERF.lastV = sp.value;
+    const r = PERF.launch(sp.ts, sp.value);
+    if (r.done) {
+      const best = lsGet("sx4.best100", null);
+      if (!best || r.done.t100 < best) lsSet("sx4.best100", r.done.t100);
+      PERF.launchMsg = `${r.done.t100.toFixed(1)} s` + (r.done.t60 ? ` (0 to 60 in ${r.done.t60.toFixed(1)} s)` : "");
+      toast("0 to 100 km/h in " + r.done.t100.toFixed(1) + " s");
+    }
+    PERF.launchState = r;
+  }
+  if (S.state !== "live" || !sp) PERF.acc = null;
+  return { tq, kw, rpm };
+}
+function launchText() {
+  const r = PERF.launchState, best = lsGet("sx4.best100", null);
+  const now = r && r.phase === "running" ? `timing ${r.elapsed.toFixed(1)} s` : r && r.phase === "armed" ? "ready: pull away" : PERF.launchMsg || "–";
+  return [now, best ? `best ${best.toFixed(1)} s` : "starts from a full stop"];
+}
+/* the tablet's own motion sensor: real g-forces, including cornering, which OBD cannot report */
+window.addEventListener("devicemotion", (e) => {
+  const a = e.acceleration; if (!a || a.x == null) return;
+  const ang = (screen.orientation && screen.orientation.angle) || 0;
+  // screen facing the driver: sideways is the screen's horizontal axis, forward is into the screen
+  let side = ang === 90 ? -a.y : ang === 270 ? a.y : ang === 180 ? -a.x : a.x;
+  let fwd = -(a.z || 0);
+  const m = PERF.motion || { side: 0, fwd: 0 };
+  PERF.motion = { side: m.side * 0.8 + (side / 9.81) * 0.2, fwd: m.fwd * 0.8 + (fwd / 9.81) * 0.2, ts: Date.now() };
+});
+function gNow() {
+  const z = PERF.zero || { side: 0, fwd: 0 };
+  if (PERF.motion && Date.now() - PERF.motion.ts < 2000) return { side: PERF.motion.side - z.side, fwd: PERF.motion.fwd - z.fwd, src: "sensor" };
+  return PERF.acc == null ? null : { side: 0, fwd: PERF.acc, src: "speed" };
+}
+function renderPerf(p) {
+  if (!p) return;
+  const peakT = TBL.profile.peak_torque_nm, peakP = TBL.profile.peak_power_kw;
+  gauge($("g-torque"), p.tq, 160, "Nm torque (estimated)", [0, 40, 80, 120, 160]);
+  gauge($("g-power"), p.kw, 90, p.kw != null ? `kW power (${Math.round(p.kw * 1.341)} hp, est.)` : "kW power (estimated)", [0, 30, 60, 90]);
+  const a = PERF.acc, bar = $("accbar");
+  if (a == null) { bar.style.width = "0"; setText("accval", "–"); }
+  else {
+    const w = Math.min(50, (Math.abs(a) / 0.6) * 50);
+    bar.style.left = a >= 0 ? "50%" : 50 - w + "%"; bar.style.width = w + "%"; bar.className = a < 0 ? "brake" : "";
+    setText("accval", (a >= 0 ? "+" : "−") + Math.abs(a).toFixed(2) + " g");
+  }
+  setText("accpeak", S.trip ? `peak this trip +${PERF.peakA.toFixed(2)} g / −${Math.abs(PERF.peakB).toFixed(2)} g` : "");
+  const [lt, lb] = launchText(); setText("launchval", lt); setText("launchbest", lb);
+}
+function renderDrivePerf(p) {
+  if (!p) return;
+  const peakT = TBL.profile.peak_torque_nm, peakP = TBL.profile.peak_power_kw;
+  $("d-tqbar").style.width = p.tq == null ? "0" : Math.min(100, (p.tq / peakT) * 100) + "%";
+  $("d-pwbar").style.width = p.kw == null ? "0" : Math.min(100, (p.kw / peakP) * 100) + "%";
+  setText("d-tq", p.tq == null ? "–" : `${Math.round(p.tq)} Nm of ${peakT}`);
+  setText("d-pw", p.kw == null ? "–" : `${p.kw.toFixed(0)} kW (${Math.round(p.kw * 1.341)} hp) of ${peakP}`);
+  const g = gNow(), dot = $("gdot");
+  $("gzero").hidden = !(PERF.motion && Date.now() - PERF.motion.ts < 2000);
+  if (!g) { dot.setAttribute("cx", 75); dot.setAttribute("cy", 75); setText("d-gtext", "–"); }
+  else {
+    const k = 45 / 0.5, x = 75 + Math.max(-68, Math.min(68, g.side * k)), y = 75 - Math.max(-68, Math.min(68, g.fwd * k));
+    dot.setAttribute("cx", x.toFixed(1)); dot.setAttribute("cy", y.toFixed(1));
+    PERF.trail.push(`${x.toFixed(1)},${y.toFixed(1)}`); if (PERF.trail.length > 12) PERF.trail.shift();
+    $("gtrail").setAttribute("points", PERF.trail.join(" "));
+    setText("d-gtext", `Forward ${g.fwd >= 0 ? "+" : "−"}${Math.abs(g.fwd).toFixed(2)} g` + (g.src === "sensor" ? ` · Side ${Math.abs(g.side).toFixed(2)} g ${g.side < 0 ? "(left)" : g.side > 0 ? "(right)" : ""}` : ""));
+    setText("gsrc", g.src === "sensor" ? "From the tablet's motion sensor" : "Forward and braking from road speed");
+  }
+  setText("d-launch", launchText().join(" · "));
+}
+$("gzero").onclick = () => { if (PERF.motion) { PERF.zero = { side: PERF.motion.side, fwd: PERF.motion.fwd }; toast("Level set. Do this with the car stopped."); } };
+
+/* ---------- themes and the Settings page ---------- */
+const SKINS = [
+  { k: "graphite", t: "Graphite", d: "Charcoal and green; follows light or dark", c: ["#111413", "#f4f5f3", "#2bb394"] },
+  { k: "navy", t: "Midnight blue", d: "Deep navy with cyan", c: ["#0b1320", "#121d2e", "#35b6e8"] },
+  { k: "amber", t: "Racing amber", d: "Near-black with amber", c: ["#0d0d0c", "#171614", "#f39c12"] },
+  { k: "night", t: "Night drive", d: "Black with dim red, for dark roads", c: ["#000000", "#0a0a0a", "#e0473a"] },
+  { k: "sun", t: "Sunlight", d: "High contrast for bright sun", c: ["#ffffff", "#000000", "#0047ab"] },
+];
+function applyTheme() {
+  const r = document.documentElement, h = new Date().getHours();
+  let skin = lsGetEarly("sx4.skin", "graphite");
+  if (lsGetEarly("sx4.night", "off") === "on" && (h >= 19 || h < 6)) skin = "night";
+  const mode = lsGetEarly("sx4.mode", "auto");
+  const before = r.dataset.skin + (r.dataset.theme || "") + r.style.zoom;
+  r.dataset.skin = skin;
+  if (mode === "auto") delete r.dataset.theme; else r.dataset.theme = mode;
+  r.style.zoom = lsGetEarly("sx4.size", "1");
+  if (before !== r.dataset.skin + (r.dataset.theme || "") + r.style.zoom) {   // colours changed: redraw canvases
+    const ch = $("charts"); if (ch) ch.innerHTML = "";
+    if (S) { refreshTab(true); if (tab === "live") renderLive(); }
+  }
+}
+function renderSettings() {
+  const skin = lsGetEarly("sx4.skin", "graphite");
+  setHTML("themepick", SKINS.map((x) => `<button class="tp ${x.k === skin ? "on" : ""}" data-skin="${x.k}" aria-pressed="${x.k === skin}">
+    <span class="chip3">${x.c.map((c) => `<i style="background:${c}"></i>`).join("")}</span><b>${x.t}</b><small>${x.d}</small></button>`).join(""));
+  const seg = (id, val) => document.querySelectorAll(`#${id} button`).forEach((b) => b.classList.toggle("on", b.dataset.v === String(val)));
+  seg("seg-mode", lsGetEarly("sx4.mode", "auto")); seg("seg-night", lsGetEarly("sx4.night", "off"));
+  seg("seg-size", lsGetEarly("sx4.size", "1")); seg("seg-sound", soundOn ? "on" : "off");
+  if (S) renderFuelSettings();
+}
+function renderFuelSettings() {
+  const st = S.settings || {};
+  setText("pricesrc", st.fuel_price ? `Now ${inr(st.fuel_price, 2)} per litre. Source: ${st.fuel_price_note || ""}.` : "");
+  if (document.activeElement !== $("price") && st.fuel_price) $("price").value = st.fuel_price;
+  if (document.activeElement !== $("autoprice")) $("autoprice").checked = !!st.auto_price;
+  setText("fillinfo", st.fuel_factor ? `Fuel correction factor: ${num(st.fuel_factor, 3)} (1.000 means no correction yet).` : "");
+  if (document.activeElement !== $("port") && st.port) $("port").value = st.port;
+}
+$("themepick").addEventListener("click", (e) => { const b = e.target.closest("[data-skin]"); if (!b) return; lsSet("sx4.skin", b.dataset.skin); applyTheme(); renderSettings(); });
+for (const [id, key] of [["seg-mode", "sx4.mode"], ["seg-night", "sx4.night"], ["seg-size", "sx4.size"]])
+  $(id).addEventListener("click", (e) => { const b = e.target.closest("button[data-v]"); if (!b) return; lsSet(key, b.dataset.v); applyTheme(); renderSettings(); });
+$("seg-sound").addEventListener("click", (e) => { const b = e.target.closest("button[data-v]"); if (!b) return; soundOn = b.dataset.v === "on"; lsSet("sx4.sound", soundOn); paintSound(); renderSettings(); if (soundOn) beep("info"); });
+$("setnav").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-set]"); if (!b) return;
+  document.querySelectorAll("#setnav button").forEach((x) => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".setpanel").forEach((p) => (p.hidden = p.dataset.panel !== b.dataset.set));
+});
+setInterval(applyTheme, 60000);           // night drive switches on at 7 pm by itself
 
 /* ---------- eco tips: shift hint, idling cost, driving score ---------- */
 let TBL = null;
@@ -851,7 +1005,7 @@ async function renderConnection() {
     t("Scanner reboots", num(L.resets || 0), "Usually voltage dips while cranking") +
     t("Protocol", esc((S.info && S.info.protocol) || "–"), esc((S.info && S.info.protocol_name) || "")));
   setHTML("c-log", `<tbody>${log.slice(0, 200).map((e) => `<tr><td class="muted" style="white-space:nowrap">${when(e.ts)}</td><td><span class="chip ${e.kind === "warn" ? "v-warn" : e.kind === "error" ? "v-bad" : "v-info"}">${esc(e.kind)}</span></td><td>${esc(e.msg)}</td></tr>`).join("")}</tbody>`);
-  if (document.activeElement !== $("port")) $("port").value = S.settings.port;
+
 }
 $("portform").addEventListener("submit", async (e) => { e.preventDefault(); try { await api("/api/settings", { port: $("port").value.trim() }); await api("/api/reconnect", {}); toast("Saved, reconnecting"); } catch (err) { toast(err.message); } });
 $("stopapp").onclick = async () => {
@@ -887,7 +1041,7 @@ $("reconnect").onclick = () => api("/api/reconnect", {}).then(() => toast("Recon
 
 /* ---------- loop ---------- */
 async function poll() {
-  try { S = await api("/api/state"); renderHeader(); runAlerts(); if (tab === "live") renderLive(); if (tab === "drive") renderDrive(); leanTick(); if (LT.phase && tab === "health") renderLean(); }
+  try { S = await api("/api/state"); renderHeader(); runAlerts(); const pf = perfUpdate(); if (tab === "live") { renderLive(); renderPerf(pf); } if (tab === "drive") { renderDrive(); renderDrivePerf(pf); } leanTick(); if (LT.phase && tab === "health") renderLean(); }
   catch (e) { $("pill").className = "pill down"; setText("pilltext", "App server stopped"); }
 }
 let ticks = 0;
@@ -899,6 +1053,7 @@ async function refreshTab(force) {
     if (tab === "health" && (force || ticks % 10 === 0)) await renderHealth();
     if (tab === "hidden" && (force || ticks % 3 === 0)) await renderHidden();
     if (tab === "connection" && (force || ticks % 3 === 0)) await renderConnection();
+    if (tab === "settings" && force) renderSettings();
   } catch (e) { console.warn(e); }
 }
 async function loop() { if (stopped) return; ticks++; await poll(); await refreshTab(false); setTimeout(loop, 1000); }
