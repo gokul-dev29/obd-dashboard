@@ -786,13 +786,33 @@
       link: { connects: C.connects, since: C.since, ...(C.elm ? C.elm.stats : {}) }, bridge: null, settings: SETTINGS, profile_name: PROFILE.name, ts: now(), record: rec };
   }
   const todayStr = () => { const d = new Date(); return `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${d.getFullYear()}`; };
+  function nativePrice() {          // Android app: read the price site directly (no GitHub copy needed)
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => { window.__androidPrice = null; reject(new Error("The price site did not answer")); }, 20000);
+      window.__androidPrice = (d) => { clearTimeout(t); window.__androidPrice = null; d && !d.error ? resolve(d) : reject(new Error((d && d.error) || "No price")); };
+      window.AndroidSerial.fetchPrice();
+    });
+  }
+  async function sharedPrice() {     // Chrome version: the daily copy on GitHub (the browser cannot read the price site itself)
+    const r = await fetch(PRICE_URL, { cache: "no-cache" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return { ...(await r.json()), source: "shared daily file" };
+  }
+  async function pickPrice() {       // native first (Android app), then the shared daily file
+    let d = null;
+    if (typeof window !== "undefined" && window.AndroidSerial && window.AndroidSerial.fetchPrice) { try { d = await nativePrice(); } catch (e) { d = null; } }
+    if (!d) { try { d = await sharedPrice(); } catch (e) { d = null; } }
+    return d && d.price >= 60 && d.price <= 200 ? d : null;
+  }
   async function refreshPrice(force) {
     if (!force && (!SETTINGS.auto_price || SETTINGS.price_date === todayStr())) return SETTINGS;
-    let d;
-    try { const r = await fetch(PRICE_URL, { cache: "no-cache" }); d = await r.json(); } catch (e) { if (force) throw new Error("Could not get today's price; check the internet connection"); return SETTINGS; }
-    if (!(d.price >= 60 && d.price <= 200)) { if (force) throw new Error("The price file looks wrong"); return SETTINGS; }
+    const d = await pickPrice();
+    if (!d) {
+      if (force) throw new Error("Could not get today's price; check the internet connection");
+      return SETTINGS;
+    }
     if (SETTINGS.fuel_price !== d.price) note("info", `Petrol price updated: ₹${d.price.toFixed(2)} (${d.date})`);
-    return saveSettings({ fuel_price: d.price, price_date: d.date, auto_price: true, fuel_price_note: `Chennai petrol, ${d.date} (updated daily)` });
+    return saveSettings({ fuel_price: d.price, price_date: d.date, auto_price: true, fuel_price_note: `Chennai petrol, ${d.date} (${d.source || "Goodreturns"}, updated daily)` });
   }
   async function importData(d) {      // same merge rules as import_data() in server.py
     if (!d || !Array.isArray(d.trips)) throw new Error("This backup has no trips");
@@ -967,7 +987,7 @@
     refreshPrice(false); setInterval(() => refreshPrice(false), 3600 * 1000);
   }
   // Node tests load this file without a browser and only use the pure functions.
-  const TEST = { AndroidLink, roughRunning, crankVerdict, loadTables, parseFrames, engine, checkSafe, parseDtcs, monitors, describe, gearOf, fuelRate, bitmap, rnd, SimLink, ELM, Gears,
+  const TEST = { AndroidLink, pickPrice, roughRunning, crankVerdict, loadTables, parseFrames, engine, checkSafe, parseDtcs, monitors, describe, gearOf, fuelRate, bitmap, rnd, SimLink, ELM, Gears,
     decode: (pid, d) => M[pid][3](d), get M() { return M; }, get LEN() { return LEN; }, setSettings: (s) => { SETTINGS = { ...SETTINGS, ...s }; } };
   if (typeof window === "undefined") { module.exports = TEST; return; }
   window.LOCAL_API = { api, ready: init(), choosePort, exportData, get sim() { return C.sim; } };
