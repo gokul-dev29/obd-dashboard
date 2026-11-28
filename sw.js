@@ -1,5 +1,5 @@
 // Offline cache for the SX4 OBD tablet app. Network first, cache as fallback.
-const CACHE = "sx4-obd-e2d4fe19ef";
+const CACHE = "sx4-obd-6aeedd99b7";
 const SHELL = ["./", "index.html", "app.css", "rules.js", "app.js", "local.js", "obd-tables.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

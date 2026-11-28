@@ -812,7 +812,7 @@
       return SETTINGS;
     }
     if (SETTINGS.fuel_price !== d.price) note("info", `Petrol price updated: ₹${d.price.toFixed(2)} (${d.date})`);
-    return saveSettings({ fuel_price: d.price, price_date: d.date, auto_price: true, fuel_price_note: `Chennai petrol, ${d.date} (${d.source || "Goodreturns"}, updated daily)` });
+    return saveSettings({ fuel_price: d.price, price_date: d.date, auto_price: true, fuel_price_note: `Petrol ${d.date}, ${d.source || "Goodreturns, Chennai"} (updated daily)` });
   }
   async function importData(d) {      // same merge rules as import_data() in server.py
     if (!d || !Array.isArray(d.trips)) throw new Error("This backup has no trips");
