@@ -85,8 +85,9 @@
     open() {
       return new Promise((resolve, reject) => {
         const t = setTimeout(() => { window.__androidSerial = null; reject(new LinkError("The scanner did not answer the Bluetooth connection")); }, 45000);
+        this.abort = () => { clearTimeout(t); reject(new LinkError("Stopped")); };
         window.__androidSerial = {
-          onOpen: () => { clearTimeout(t); this.closed = false; resolve(); },
+          onOpen: () => { clearTimeout(t); this.abort = null; this.closed = false; resolve(); },
           onData: (s) => { this.buf += s; if (this.waiter) this.waiter(); },
           onClose: (why) => { clearTimeout(t); if (this.stopped) return; const was = this.closed; this.closed = true; this.why = why; if (this.waiter) this.waiter(); if (was) reject(new LinkError(why)); },
         };
@@ -101,7 +102,12 @@
       if (this.closed && !this.buf) throw new LinkError(this.why || "Bluetooth link to the scanner was lost");
       return this.take();
     }
-    async close() { this.closed = true; this.stopped = true; try { window.AndroidSerial.close(); } catch (e) {} }
+    async close() {
+      this.closed = true; this.stopped = true;
+      if (this.abort) { this.abort(); this.abort = null; }     // a pending connect ends now, not after its timeout
+      if (this.waiter) this.waiter();
+      try { window.AndroidSerial.close(); } catch (e) {}
+    }
   }
   const IS_ANDROID = typeof window !== "undefined" && !!window.AndroidSerial;
 
@@ -622,6 +628,7 @@
   function markStale() { for (const k in C.live) C.live[k].stale = true; }
   async function drop(state, msg) { note("warn", msg); C.state = state; C.state_msg = msg; C.since = null; markStale(); try { await C.elm.close(); } catch (e) {} }
   async function connect() {
+    if (C.paused) return false;
     C.state = "connecting"; C.state_msg = C.sim ? "Connecting to the simulated car" : "Connecting to the scanner";
     const link = C.sim ? new SimLink() : IS_ANDROID ? new AndroidLink(C.port) : new SerialLink(C.port);
     const prevStats = C.elm && C.elm.stats;
@@ -642,13 +649,18 @@
       await discover();
       for (const p of C.supported) if (STATIC.has(p)) await readPid(p);
       await readVehicleInfo(); await readDtcs();
-    } catch (e) { await drop(e instanceof BusError ? "no_car" : "no_link", "Lost during setup: " + e.message); return false; }
+    } catch (e) {
+      if (C.paused) return false;
+      await drop(e instanceof BusError ? "no_car" : "no_link", "Lost during setup: " + e.message); return false;
+    }
     return true;
   }
   function sleepUnlessWoken(ms) { return new Promise((r) => { C.wake = r; setTimeout(r, ms); }); }
   async function stopTrying(msg) {
     C.paused = true; C.pauseMsg = msg; C.failSince = null;
+    C.state = "stopped"; C.state_msg = msg; C.since = null;      // the header shows it at once
     note("info", msg);
+    if (C.wake) C.wake();
     try { if (C.elm) await C.elm.close(); } catch (e) {}
     try { if (typeof window !== "undefined" && window.AndroidSerial && window.AndroidSerial.stop) window.AndroidSerial.stop(); } catch (e) {}
     markStale();
@@ -662,6 +674,7 @@
       if (!(C.elm && C.elm.connected)) {
         if (await connect()) { backoff = 1; C.failSince = null; }
         else {
+          if (C.paused) continue;                         // stopped: no retry message
           await endTripIfIdle();
           C.failSince = C.failSince || now();
           if (now() - C.failSince > 15 * 60) {           // scanner off or car away: stop draining the battery
@@ -675,6 +688,7 @@
       }
       try { await pollOnce(); }
       catch (e) {
+        if (C.paused) continue;                         // stopped while polling: no "link lost" noise
         if (e instanceof LinkError) {
           if (/rebooted/.test(e.message) && C.crankBuf.length) startCrank(now(), true);   // scanner reset by the cranking dip
           await drop("no_link", "Link lost: " + e.message);

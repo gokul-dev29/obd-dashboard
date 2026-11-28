@@ -1093,15 +1093,24 @@ $("bk-save").onclick = async () => {
   try {
     const pass = $("bk-pass").value, data = await api("/api/export");
     const text = await encryptBackup(data, pass);
+    const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const name = `sx4-obd-${data.device}-${day}.sx4backup`;           // local date, not UTC
+    if (window.AndroidSerial && window.AndroidSerial.saveFile) {        // Android app: WebViews cannot download blob links
+      const r = window.AndroidSerial.saveFile(name, text);
+      if (r.startsWith("ERROR")) throw new Error("Could not save the backup: " + r.slice(6));
+      toast(`${r} (${data.trips.length} trips). Keep the password; it cannot be recovered.`);
+      return;
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
-    a.download = `sx4-obd-${data.device}-${new Date().toISOString().slice(0, 10)}.sx4backup`; a.click();
+    a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     toast(`Backup saved: ${data.trips.length} trips. Keep the password; it cannot be recovered.`);
   } catch (e) { toast(e.message); }
 };
 $("bk-file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  toast("Reading " + f.name + "...");
   try {
     const data = await decryptBackup(await f.text(), $("bk-pass").value);
     const r = await api("/api/import", data);
@@ -1146,7 +1155,10 @@ function setupLocal() {
   // Stop: no more connection attempts until Reconnect (saves battery when the car is not around)
   const pause = document.createElement("button");
   pause.className = "btn ghost"; pause.id = "pausebtn"; pause.textContent = "Stop"; pause.title = "Stop trying to connect to the scanner";
-  pause.onclick = async () => { try { await api("/api/pause", {}); toast("Stopped. Tap Reconnect to start again."); poll(); } catch (e) { toast(e.message); } };
+  pause.onclick = async () => {
+    pause.hidden = true; $("pill").className = "pill down"; setText("pilltext", "Stopped");     // show it at once
+    try { await api("/api/pause", {}); toast("Stopped. Tap Reconnect to start again."); poll(); } catch (e) { toast(e.message); }
+  };
   $("reconnect").after(pause);
   btn.onclick = async () => { try { await L.choosePort(); toast("Scanner chosen, connecting"); } catch (e) { if (e.name !== "NotFoundError") toast(e.message); } };
   const form = $("portform");

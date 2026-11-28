@@ -2,7 +2,7 @@
 // App files: served from the cache at once (no waiting on a weak mobile signal in the car), refreshed
 // in the background; a new version (new cache name) takes over on the next start. Other sites (the
 // daily price file): network first, cache as fallback.
-const CACHE = "sx4-obd-44f8e1e07e";
+const CACHE = "sx4-obd-dae73539cf";
 const SHELL = ["./", "index.html", "app.css", "rules.js", "app.js", "local.js", "obd-tables.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
