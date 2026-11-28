@@ -88,7 +88,7 @@
         window.__androidSerial = {
           onOpen: () => { clearTimeout(t); this.closed = false; resolve(); },
           onData: (s) => { this.buf += s; if (this.waiter) this.waiter(); },
-          onClose: (why) => { clearTimeout(t); const was = this.closed; this.closed = true; this.why = why; if (this.waiter) this.waiter(); if (was) reject(new LinkError(why)); },
+          onClose: (why) => { clearTimeout(t); if (this.stopped) return; const was = this.closed; this.closed = true; this.why = why; if (this.waiter) this.waiter(); if (was) reject(new LinkError(why)); },
         };
         window.AndroidSerial.connect(this.address);
       });
@@ -101,7 +101,7 @@
       if (this.closed && !this.buf) throw new LinkError(this.why || "Bluetooth link to the scanner was lost");
       return this.take();
     }
-    async close() { this.closed = true; try { window.AndroidSerial.close(); } catch (e) {} }
+    async close() { this.closed = true; this.stopped = true; try { window.AndroidSerial.close(); } catch (e) {} }
   }
   const IS_ANDROID = typeof window !== "undefined" && !!window.AndroidSerial;
 
@@ -403,7 +403,11 @@
     scan: { running: false, done: 0, total: 0, service: "", found: 0 }, watch: false, voltage: null, trip: null, lastEngine: 0, lastSpeed: null,
     connects: 0, since: null, cycle: 0, multiOk: true, crankBuf: [], crankPending: null, cranks: [], derived: {}, running: false, gears: null, lastDb: 0, gearSaved: 0, wakeLock: null,
   };
-  function note(kind, msg) { const e = { ts: now(), kind, msg }; C.log.unshift(e); C.log.length = Math.min(C.log.length, 300); DB.add("events", e).catch(() => {}); }
+  function note(kind, msg) {
+    const top = C.log[0];
+    if (top && top.kind === kind && top.msg === msg) { top.count = (top.count || 1) + 1; top.ts = now(); return; }   // same line again: count it
+    const e = { ts: now(), kind, msg }; C.log.unshift(e); C.log.length = Math.min(C.log.length, 300); DB.add("events", e).catch(() => {});
+  }
   const val = (k) => { const v = C.live[k]; return !v || v.stale ? null : v.value; };
 
   function storePid(pid, body, ecu) {
@@ -612,7 +616,11 @@
     const prevStats = C.elm && C.elm.stats;
     C.elm = new ELM(link); if (prevStats) C.elm.stats = prevStats;
     try { C.info = await C.elm.connect(SETTINGS.protocol || null); }
-    catch (e) { C.state = e instanceof BusError ? "no_car" : "no_link"; C.state_msg = e.message; note("warn", e.message); return false; }
+    catch (e) {
+      if (C.paused) return false;                     // Stop was pressed while this attempt ran: stay quiet
+      C.state = e instanceof BusError ? "no_car" : "no_link"; C.state_msg = e.message; note("warn", e.message); return false;
+    }
+    if (C.paused) { try { await C.elm.close(); } catch (e) {} return false; }
     C.connects++; C.since = now();
     if (C.info.protocol && C.info.protocol !== SETTINGS.protocol) saveSettings({ protocol: C.info.protocol });
     note("info", `Connected: ${C.info.version}, ${C.info.protocol_name}`);
@@ -625,14 +633,32 @@
     } catch (e) { await drop(e instanceof BusError ? "no_car" : "no_link", "Lost during setup: " + e.message); return false; }
     return true;
   }
+  function sleepUnlessWoken(ms) { return new Promise((r) => { C.wake = r; setTimeout(r, ms); }); }
+  async function stopTrying(msg) {
+    C.paused = true; C.pauseMsg = msg; C.failSince = null;
+    note("info", msg);
+    try { if (C.elm) await C.elm.close(); } catch (e) {}
+    try { if (typeof window !== "undefined" && window.AndroidSerial && window.AndroidSerial.stop) window.AndroidSerial.stop(); } catch (e) {}
+    markStale();
+  }
   async function run() {
     if (C.running) return; C.running = true;
     let backoff = 1;
     while (C.running) {
+      if (C.paused) { C.state = "stopped"; C.state_msg = C.pauseMsg || "Stopped. Tap Reconnect to try again."; await sleep(1000); continue; }
       if (!C.sim && !C.port) { C.state = "no_link"; C.state_msg = "Tap Connect scanner to choose your OBDII scanner"; await sleep(1000); continue; }
       if (!(C.elm && C.elm.connected)) {
-        if (await connect()) backoff = 1;
-        else { await endTripIfIdle(); await sleep(backoff * 1000); backoff = Math.min(backoff * 2, 8); }
+        if (await connect()) { backoff = 1; C.failSince = null; }
+        else {
+          await endTripIfIdle();
+          C.failSince = C.failSince || now();
+          if (now() - C.failSince > 15 * 60) {           // scanner off or car away: stop draining the battery
+            await stopTrying("Stopped trying after 15 minutes without an answer from the scanner. Tap Reconnect to try again.");
+            continue;
+          }
+          C.state_msg += ` Trying again in ${Math.round(backoff)} s.`;
+          await sleepUnlessWoken(backoff * 1000); backoff = Math.min(backoff * 2, 30);
+        }
         continue;
       }
       try { await pollOnce(); }
@@ -879,7 +905,12 @@
     if (p === "/api/price/refresh") return refreshPrice(true);
     if (p === "/api/import") return importData(body);
     if (p === "/api/fillup") return addFillup(parseFloat(body.litres), parseFloat(body.price) || 0);
-    if (p === "/api/reconnect") { if (C.elm) await C.elm.close(); C.state = "connecting"; return { ok: true }; }
+    if (p === "/api/reconnect") {
+      C.paused = false; C.pauseMsg = null; C.failSince = null;
+      if (C.elm) await C.elm.close(); C.state = "connecting"; if (C.wake) C.wake();
+      return { ok: true };
+    }
+    if (p === "/api/pause") { await stopTrying("Stopped by you. Tap Reconnect to try again."); return { ok: true }; }
     if (p === "/api/refresh_codes") { if (!(C.elm && C.elm.connected)) throw new Error("Not connected to the car"); await readDtcs(); return health(); }
     if (p === "/api/raw") { const cmd = checkSafe(String(body.cmd || "")); if (!(C.elm && C.elm.connected)) throw new Error("Not connected to the car"); return { lines: await C.elm.send(cmd, 6) }; }
     if (p === "/api/watch") { C.watch = !!body.on; return { ok: true }; }
@@ -942,7 +973,7 @@
   async function choosePort() {
     if (IS_ANDROID) {
       const address = await pickAndroidDevice();
-      C.port = address; C.sim = false; await saveSettings({ android_address: address });
+      C.port = address; C.sim = false; C.paused = false; C.failSince = null; await saveSettings({ android_address: address });
       if (C.elm) await C.elm.close(); C.elm = null;
       note("info", "Scanner chosen: " + address);
       keepAwake();
@@ -950,7 +981,7 @@
     }
     if (!("serial" in navigator)) throw new Error("This browser cannot reach Bluetooth scanners. Use Chrome 138 or newer (not Samsung Internet).");
     const port = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP], filters: [{ bluetoothServiceClassId: SPP }] });
-    C.port = port; C.sim = false; if (C.elm) await C.elm.close(); C.elm = null;
+    C.port = port; C.sim = false; C.paused = false; C.failSince = null; if (C.elm) await C.elm.close(); C.elm = null;
     note("info", "Scanner chosen");
     keepAwake();
   }

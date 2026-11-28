@@ -607,7 +607,8 @@ async function renderHistory() {
 function renderHeader() {
   const p = $("pill"), st = S.state;
   p.className = "pill " + (st === "live" ? "live" : st === "connecting" || st === "starting" ? "connecting" : "down");
-  setText("pilltext", { live: S.sim ? "Live (simulated car)" : "Live", connecting: "Connecting", starting: "Starting", no_link: "Scanner not answering", no_car: "Car not answering" }[st] || st);
+  setText("pilltext", { live: S.sim ? "Live (simulated car)" : "Live", connecting: "Connecting", starting: "Starting", no_link: "Scanner not answering", no_car: "Car not answering", stopped: "Stopped" }[st] || st);
+  const pb = $("pausebtn"); if (pb) pb.hidden = st === "stopped";
   $("mil").hidden = !S.mil;
   setText("hdrvolt", S.voltage ? `Battery ${num(S.voltage, 1)} V` : "");
   setText("hdrproto", S.info && S.info.protocol_name ? S.info.protocol_name : "");
@@ -1041,13 +1042,13 @@ async function renderConnection() {
   const log = await api("/api/log");
   const L = S.link || {};
   const t = (a, b, c) => `<div class="tile"><div class="lbl">${a}</div><div class="val">${b}</div><div class="sub2">${c || ""}</div></div>`;
-  setHTML("c-tiles", t("Status", esc({ live: "Live", connecting: "Connecting", no_link: "No scanner", no_car: "No car", starting: "Starting" }[S.state] || S.state), esc(S.state_msg)) +
+  setHTML("c-tiles", t("Status", esc({ live: "Live", connecting: "Connecting", no_link: "No scanner", no_car: "No car", starting: "Starting", stopped: "Stopped" }[S.state] || S.state), esc(S.state_msg)) +
     t("Connected for", L.since ? dur(S.ts - L.since) : "–", `${L.connects || 0} connections this session`) +
     t("Response time", L.avg_ms ? num(L.avg_ms) + " ms" : "–", "Average per request") +
     t("Requests", num(L.requests || 0), `${num(L.no_data || 0)} no data, ${num(L.timeouts || 0)} timeouts`) +
     t("Scanner reboots", num(L.resets || 0), "Usually voltage dips while cranking") +
     t("Protocol", esc((S.info && S.info.protocol) || "–"), esc((S.info && S.info.protocol_name) || "")));
-  setHTML("c-log", `<tbody>${log.slice(0, 200).map((e) => `<tr><td class="muted" style="white-space:nowrap">${when(e.ts)}</td><td><span class="chip ${e.kind === "warn" ? "v-warn" : e.kind === "error" ? "v-bad" : "v-info"}">${esc(e.kind)}</span></td><td>${esc(e.msg)}</td></tr>`).join("")}</tbody>`);
+  setHTML("c-log", `<tbody>${log.slice(0, 200).map((e) => `<tr><td class="muted" style="white-space:nowrap">${when(e.ts)}</td><td><span class="chip ${e.kind === "warn" ? "v-warn" : e.kind === "error" ? "v-bad" : "v-info"}">${esc(e.kind)}</span></td><td>${esc(e.msg)}${e.count > 1 ? ` <span class="muted">(×${e.count})</span>` : ""}</td></tr>`).join("")}</tbody>`);
 
 }
 $("portform").addEventListener("submit", async (e) => { e.preventDefault(); try { await api("/api/settings", { port: $("port").value.trim() }); await api("/api/reconnect", {}); toast("Saved, reconnecting"); } catch (err) { toast(err.message); } });
@@ -1080,7 +1081,7 @@ $("bk-file").onchange = async (e) => {
   } catch (err) { toast(err.message); }
 };
 $("testsound").onclick = () => { const was = soundOn; soundOn = true; beep("critical"); soundOn = was; toast(was ? "That is the overheating alarm." : "That is the overheating alarm. Sound is off: tap Sound off in the header to turn it on."); };
-$("reconnect").onclick = () => api("/api/reconnect", {}).then(() => toast("Reconnecting")).catch((e) => toast(e.message));
+$("reconnect").onclick = () => api("/api/reconnect", {}).then(() => { toast("Reconnecting"); poll(); }).catch((e) => toast(e.message));
 
 /* ---------- loop ---------- */
 async function poll() {
@@ -1107,6 +1108,11 @@ function setupLocal() {
   const L = window.LOCAL_API;
   const btn = $("stopapp");
   btn.textContent = "Connect scanner"; btn.title = "Choose your paired OBDII scanner";
+  // Stop: no more connection attempts until Reconnect (saves battery when the car is not around)
+  const pause = document.createElement("button");
+  pause.className = "btn ghost"; pause.id = "pausebtn"; pause.textContent = "Stop"; pause.title = "Stop trying to connect to the scanner";
+  pause.onclick = async () => { try { await api("/api/pause", {}); toast("Stopped. Tap Reconnect to start again."); poll(); } catch (e) { toast(e.message); } };
+  $("reconnect").after(pause);
   btn.onclick = async () => { try { await L.choosePort(); toast("Scanner chosen, connecting"); } catch (e) { if (e.name !== "NotFoundError") toast(e.message); } };
   const form = $("portform");
   form.outerHTML = `<div class="row"><button class="btn" id="pickport">Choose scanner</button></div>
