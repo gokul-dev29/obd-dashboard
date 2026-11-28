@@ -84,7 +84,7 @@
     constructor(address) { this.address = address; this.buf = ""; this.waiter = null; this.closed = true; }
     open() {
       return new Promise((resolve, reject) => {
-        const t = setTimeout(() => { window.__androidSerial = null; reject(new LinkError("The scanner did not answer the Bluetooth connection")); }, 20000);
+        const t = setTimeout(() => { window.__androidSerial = null; reject(new LinkError("The scanner did not answer the Bluetooth connection")); }, 45000);
         window.__androidSerial = {
           onOpen: () => { clearTimeout(t); this.closed = false; resolve(); },
           onData: (s) => { this.buf += s; if (this.waiter) this.waiter(); },
@@ -198,6 +198,12 @@
       return lines;
     }
     async connect(preferred) {
+      // Any failure after the transport opened must close it, or a Web Serial port stays open with
+      // locked streams and every later attempt fails until the page is reloaded.
+      try { return await this._connect(preferred); }
+      catch (e) { try { await this.t.close(); } catch (e2) {} throw e; }
+    }
+    async _connect(preferred) {
       this.connected = false;
       await this.t.open();
       let alive = false;
@@ -273,7 +279,7 @@
   /* ---------------- decoders (same as obd/pids.py) ---------------- */
   const u16 = (d, i = 0) => (d[i] << 8) | d[i + 1];
   const s16 = (d, i = 0) => { const v = u16(d, i); return v > 32767 ? v - 65536 : v; };
-  const trim = (a) => Math.round(((a - 128) * 100) / 128 * 10) / 10;
+  const trim = (a) => rnd(((a - 128) * 100) / 128, 1);      // half to even, like the Mac app
   const r = (x, n = 1) => Math.round(x * 10 ** n) / 10 ** n;
   const pct = (d) => r((d[0] * 100) / 255);
   // round half to even, like Python's round(), so both apps print identical numbers
@@ -564,8 +570,13 @@
   async function pollCrank() {
     const v = await C.elm.voltage(), rpm = await readPid(0x0C), t0 = now();
     if (v) C.voltage = v;
-    if (v == null && rpm == null) { C.misses = (C.misses || 0) + 1; if (C.misses >= 6) { C.misses = 0; throw new BusError("no answer with the engine off six times in a row"); } }
-    else C.misses = 0;
+    // The scanner runs off the battery and keeps answering ATRV with the ignition off; only the ECU's
+    // answer shows the car is awake. Without it, give up so the scanner can sleep.
+    if (rpm == null) {
+      if (C.live.rpm) C.live.rpm.stale = true;
+      C.misses = (C.misses || 0) + 1;
+      if (C.misses >= 6) { C.misses = 0; throw new BusError("the car stopped answering with the engine off (ignition off?)"); }
+    } else C.misses = 0;
     C.crankBuf.push([t0, v, rpm || 0]); if (C.crankBuf.length > 200) C.crankBuf.shift();
     if (rpm && rpm > 400) startCrank(t0, false);
     await derive();
@@ -614,6 +625,7 @@
     C.state = "connecting"; C.state_msg = C.sim ? "Connecting to the simulated car" : "Connecting to the scanner";
     const link = C.sim ? new SimLink() : IS_ANDROID ? new AndroidLink(C.port) : new SerialLink(C.port);
     const prevStats = C.elm && C.elm.stats;
+    if (C.elm) { try { await C.elm.close(); } catch (e) {} }        // never leave the previous link open
     C.elm = new ELM(link); if (prevStats) C.elm.stats = prevStats;
     try { C.info = await C.elm.connect(SETTINGS.protocol || null); }
     catch (e) {
@@ -808,10 +820,12 @@
     if (!C._rec || now() - C._recTs > 10) { C._rec = (await tripsSummary()).record; C._recTs = now(); }
     let rec = C._rec; if (C.trip && (!rec || C.trip.max_speed > (rec.max_speed || 0))) rec = { id: C.trip.id, start: C.trip.start, max_speed: C.trip.max_speed };
     return { state: C.state, state_msg: C.state_msg, sim: C.sim, info: C.info, voltage: C.voltage, live: JSON.parse(JSON.stringify(C.live)), derived: C.derived, trip,
-      dtc_count: C.dtcs.stored.length + C.dtcs.pending.length, mil: !!(C.mon && C.mon.mil), local: true, has_port: !!C.port,
+      dtc_count: C.dtcs.stored.length + C.dtcs.pending.length, dtc_codes: [...C.dtcs.stored, ...C.dtcs.pending, ...C.dtcs.permanent],
+      dtc_checked: C.dtcs.checked, mil: !!(C.mon && C.mon.mil), local: true, has_port: !!C.port,
       link: { connects: C.connects, since: C.since, ...(C.elm ? C.elm.stats : {}) }, bridge: null, settings: SETTINGS, profile_name: PROFILE.name, ts: now(), record: rec };
   }
-  const todayStr = () => { const d = new Date(); return `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${d.getFullYear()}`; };
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const todayStr = () => { const d = new Date(); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
   function nativePrice() {          // Android app: read the price site directly (no GitHub copy needed)
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => { window.__androidPrice = null; reject(new Error("The price site did not answer")); }, 20000);
@@ -824,7 +838,12 @@
     if (!r.ok) throw new Error("HTTP " + r.status);
     return { ...(await r.json()), source: "shared daily file" };
   }
-  async function pickPrice() {       // native first (Android app), then the shared daily file
+  let priceInFlight = null;
+  function pickPrice() {             // one check at a time: overlapping checks share the same result
+    if (!priceInFlight) priceInFlight = pickPriceNow().finally(() => { priceInFlight = null; });
+    return priceInFlight;
+  }
+  async function pickPriceNow() {    // native first (Android app), then the shared daily file
     let d = null;
     if (typeof window !== "undefined" && window.AndroidSerial && window.AndroidSerial.fetchPrice) { try { d = await nativePrice(); } catch (e) { d = null; } }
     if (!d) { try { d = await sharedPrice(); } catch (e) { d = null; } }
@@ -1018,7 +1037,7 @@
     refreshPrice(false); setInterval(() => refreshPrice(false), 3600 * 1000);
   }
   // Node tests load this file without a browser and only use the pure functions.
-  const TEST = { AndroidLink, pickPrice, roughRunning, crankVerdict, loadTables, parseFrames, engine, checkSafe, parseDtcs, monitors, describe, gearOf, fuelRate, bitmap, rnd, SimLink, ELM, Gears,
+  const TEST = { AndroidLink, pickPrice, todayStr, o2Trim: trim, roughRunning, crankVerdict, loadTables, parseFrames, engine, checkSafe, parseDtcs, monitors, describe, gearOf, fuelRate, bitmap, rnd, SimLink, ELM, Gears,
     decode: (pid, d) => M[pid][3](d), get M() { return M; }, get LEN() { return LEN; }, setSettings: (s) => { SETTINGS = { ...SETTINGS, ...s }; } };
   if (typeof window === "undefined") { module.exports = TEST; return; }
   window.LOCAL_API = { api, ready: init(), choosePort, exportData, get sim() { return C.sim; } };

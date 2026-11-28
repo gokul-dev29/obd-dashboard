@@ -162,6 +162,12 @@ function drawCursor(g, canvas, ts) {
   g.fillStyle = css("--bg");
   lines.forEach((l, i) => g.fillText(l, bx + 8, c.pad.t + 17 + i * 15));
 }
+/* pointer x inside a canvas, in the canvas's own CSS pixels (text size uses CSS zoom, which can make
+   getBoundingClientRect and clientWidth disagree) */
+function canvasX(canvas, clientX) {
+  const r = canvas.getBoundingClientRect(), scale = canvas.clientWidth ? r.width / canvas.clientWidth : 1;
+  return (clientX - r.left) / (scale || 1);
+}
 function redraw(canvas) { const c = canvas._ch; if (c) lineChart(canvas, c.series, c.opt); }
 /* Small charts: hover (mouse) shows a readout; click or tap opens the pop-up. */
 function interactive(canvas) {
@@ -169,7 +175,7 @@ function interactive(canvas) {
   canvas.style.cursor = "zoom-in";
   canvas.addEventListener("pointermove", (e) => {
     if (e.pointerType !== "mouse" || !canvas._ch || !canvas._ch.X) return;
-    const c = canvas._ch, r = canvas.getBoundingClientRect(), px = e.clientX - r.left;
+    const c = canvas._ch, px = canvasX(canvas, e.clientX);
     canvas._cur = c.x0 + ((px - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0); redraw(canvas);
   });
   canvas.addEventListener("pointerleave", () => { canvas._cur = null; redraw(canvas); });
@@ -215,7 +221,7 @@ function openChartModal(ch) {
       if (id) { try { CM.compare = { id: +id, ...(await api("/api/trip?id=" + id)) }; } catch (e) { toast(e.message); } CM.overlay = null; $("cm-overlay").value = ""; }
       cmBuild();
     };
-    const tsAt = (e) => { const c = cv._ch, r = cv.getBoundingClientRect(); return c.x0 + ((e.clientX - r.left - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0); };
+    const tsAt = (e) => { const c = cv._ch; return c.x0 + ((canvasX(cv, e.clientX) - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0); };
     const zoomTo = (center, span) => {           // keep the view inside the recorded range
       const full = CM.full[1] - CM.full[0];
       span = Math.max(Math.min(span, full), Math.min(5, full));
@@ -233,22 +239,22 @@ function openChartModal(ch) {
     let drag = null, pinch = null;
     cv.addEventListener("pointerdown", (e) => {
       try { cv.setPointerCapture(e.pointerId); } catch (err) { /* not capturable: fine, events still arrive */ }
-      if (e.pointerType === "mouse") { const r = cv.getBoundingClientRect(); drag = { x: e.clientX - r.left, ts: tsAt(e) }; return; }
-      touches.set(e.pointerId, e.clientX);
+      if (e.pointerType === "mouse") { drag = { x: canvasX(cv, e.clientX), ts: tsAt(e) }; return; }
+      touches.set(e.pointerId, canvasX(cv, e.clientX));
       if (touches.size === 2) {
-        const [x1, x2] = [...touches.values()], r = cv.getBoundingClientRect(), c = cv._ch;
-        const toTs = (x) => c.x0 + ((x - r.left - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0);
+        const [x1, x2] = [...touches.values()], c = cv._ch;
+        const toTs = (x) => c.x0 + ((x - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0);
         pinch = { dist: Math.max(20, Math.abs(x2 - x1)), mid: toTs((x1 + x2) / 2), span: CM.x1 - CM.x0, midPx: (x1 + x2) / 2 };
       } else if (touches.size === 1) { cv._cur = tsAt(e); redraw(cv); cmStats(); }
     });
     cv.addEventListener("pointermove", (e) => {
       if (e.pointerType === "mouse") {
-        const r = cv.getBoundingClientRect(), px = e.clientX - r.left;
+        const px = canvasX(cv, e.clientX);
         if (drag && Math.abs(px - drag.x) > 8) { cv._sel = [drag.x, px]; cv._cur = null; } else cv._cur = tsAt(e);
         redraw(cv); cmStats(); return;
       }
       if (!touches.has(e.pointerId)) return;
-      touches.set(e.pointerId, e.clientX);
+      touches.set(e.pointerId, canvasX(cv, e.clientX));
       if (pinch && touches.size >= 2) {
         const [x1, x2] = [...touches.values()], c = cv._ch;
         const span = pinch.span * pinch.dist / Math.max(20, Math.abs(x2 - x1));
@@ -566,15 +572,19 @@ $("chartsrc").addEventListener("click", (e) => {
   document.querySelectorAll("#chartsrc button").forEach((x) => x.classList.toggle("on", x === b));
   renderHistory();
 });
+let historyToken = 0;
 async function renderHistory() {
+  const token = ++historyToken, src = chartSrc;
   let H, opt0;
-  if (chartSrc === "live") {
+  if (src === "live") {
     H = addDerived(await api("/api/history?sec=300"));
+    if (token !== historyToken || src !== chartSrc) return;      // a newer request (or a trip) took over
     const now = Date.now() / 1000;
     opt0 = { x0: now - 300, x1: now, xlabels: ["5 min ago", "now"], gap: 6 };
     setText("charttitle", "Last 5 minutes");
   } else {
-    const r = await api("/api/trip?id=" + chartSrc);
+    const r = await api("/api/trip?id=" + src);
+    if (token !== historyToken || src !== chartSrc) return;
     H = addDerived(r.samples || []);
     const t = r.trip || {};
     const fmt = (x) => new Date(x * 1000).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
@@ -861,17 +871,18 @@ function shiftHint(L, D) {
   return shiftAdvice(D.gear, v("rpm"), v("throttle"), v("speed"), TBL && TBL.profile.gear_ratios);
 }
 const IDLE = { since: null };
+function idleTrack() {               // runs on every poll, whatever tab is open
+  if (!S) return;
+  const L = S.live, v = (k) => (L[k] && !L[k].stale ? L[k].value : null);
+  if (S.state === "live" && (v("speed") ?? 1) === 0 && (v("rpm") || 0) > 300) { if (IDLE.since == null) IDLE.since = Date.now() / 1000; }
+  else IDLE.since = null;
+}
 function idleNudge(L, D) {
-  const v = (k) => (L[k] && !L[k].stale ? L[k].value : null), t = Date.now() / 1000;
-  if (S.state === "live" && (v("speed") ?? 1) === 0 && (v("rpm") || 0) > 300) {
-    if (IDLE.since == null) IDLE.since = t;
-    const secs = t - IDLE.since;
-    if (secs >= 60) {
-      const cost = (D.fuel_lph || 0.8) * secs / 3600 * (S.settings.fuel_price || 0);
-      return `Idling ${dur(secs)}: ${inr(cost, 2)} so far. Switch off if you will wait more than a minute.`;
-    }
-  } else IDLE.since = null;
-  return "";
+  if (IDLE.since == null) return "";
+  const secs = Date.now() / 1000 - IDLE.since;
+  if (secs < 60) return "";
+  const cost = (D.fuel_lph || 0.8) * secs / 3600 * (S.settings.fuel_price || 0);
+  return `Idling ${dur(secs)}: ${inr(cost, 2)} so far. Switch off if you will wait more than a minute.`;
 }
 const scoreText = (sc) => (sc == null ? "–" : `${sc.score}${sc.score >= 85 ? " (smooth)" : sc.score >= 65 ? " (fair)" : " (harsh)"}`);
 
@@ -894,11 +905,12 @@ function beep(kind) {
   }
   if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(kind === "critical" ? [300, 150, 300, 150, 300] : [200]);
 }
-const AL = { active: null, acked: {}, since: {}, lastDtc: null, lastBeep: 0 };
+const AL = { active: null, acked: {}, since: {}, known: null, fresh: new Set(), milSeen: false, milOn: false, lastBeep: 0 };
 function alertRules() {
   const L = S.live, v = (k) => (L[k] && !L[k].stale ? L[k].value : null);
   const out = [], rpm = v("rpm") || 0, cool = v("coolant"), volt = S.voltage, t = Date.now() / 1000;
   const held = (id, cond, secs) => { if (!cond) { delete AL.since[id]; return false; } AL.since[id] = AL.since[id] || t; return t - AL.since[id] >= secs; };
+  if (S.state !== "live") AL.since = {};
   if (S.state === "live") {
     if (cool != null && cool >= 105) out.push({ id: "hot", kind: "critical", text: `Engine overheating: coolant ${cool} °C. Pull over safely, switch off and let it cool. Do not open the radiator cap hot.` });
     else if (cool != null && cool >= 101) out.push({ id: "warm", kind: "warn", text: `Engine running hot: coolant ${cool} °C. Ease off and watch the temperature.` });
@@ -908,8 +920,21 @@ function alertRules() {
     const lt = v("ltft1");
     if (held("lean", lt != null && lt > 25 && (cool || 0) >= 75, 20)) out.push({ id: "lean", kind: "info", text: `Fuel trim very lean (${lt.toFixed(1)}%). A P0171 code may follow; run the lean test on the Health page.` });
   }
-  if (AL.lastDtc != null && (S.dtc_count > AL.lastDtc || (S.mil && !AL.lastMil))) out.push({ id: "dtc" + S.dtc_count, kind: "warn", text: "New fault code. Open the Health page for details." });
-  if (S.state === "live") { AL.lastDtc = S.dtc_count; AL.lastMil = S.mil; }
+  // New fault codes: compare code sets, and only after the first read of this session, so codes that
+  // were already stored never raise an alert. The alert stays until OK is tapped.
+  const codes = S.dtc_codes || [];
+  if (S.dtc_checked != null) {
+    if (AL.known == null) { AL.known = new Set(codes); AL.milSeen = !!S.mil; }
+    else {
+      for (const c of codes) if (!AL.known.has(c)) AL.fresh.add(c);
+      if (S.mil && !AL.milSeen) AL.milOn = true;
+    }
+  }
+  if (AL.fresh.size || AL.milOn) {
+    const list = [...AL.fresh];
+    out.push({ id: "dtc:" + list.join(",") + (AL.milOn ? ":mil" : ""), kind: "warn", sticky: true,
+      text: (list.length ? `New fault code ${list.join(", ")}` : "The check engine light came on") + ". Open the Health page for details." });
+  }
   return out;
 }
 function runAlerts() {
@@ -926,7 +951,11 @@ function runAlerts() {
   setText("alerttext", top.text);
   if (isNew || (top.kind === "critical" && t - AL.lastBeep > 3)) { beep(top.kind); AL.lastBeep = t; }
 }
-$("alertok").onclick = () => { if (AL.active) AL.acked[AL.active.id] = true; runAlerts(); };
+$("alertok").onclick = () => {
+  if (AL.active && AL.active.sticky) { for (const c of AL.fresh) AL.known.add(c); AL.fresh.clear(); if (AL.milOn) { AL.milOn = false; AL.milSeen = true; } }
+  else if (AL.active) AL.acked[AL.active.id] = true;
+  runAlerts();
+};
 function paintSound() { const b = $("soundbtn"); b.textContent = soundOn ? "Sound on" : "Sound off"; b.classList.toggle("off", !soundOn); }
 $("soundbtn").onclick = () => { soundOn = !soundOn; lsSet("sx4.sound", soundOn); paintSound(); if (soundOn) beep("info"); };
 paintSound();
@@ -1085,8 +1114,14 @@ $("reconnect").onclick = () => api("/api/reconnect", {}).then(() => { toast("Rec
 
 /* ---------- loop ---------- */
 async function poll() {
-  try { S = await api("/api/state"); renderHeader(); runAlerts(); const pf = perfUpdate(); if (tab === "live") { renderLive(); renderPerf(pf); } if (tab === "drive") { renderDrive(); renderDrivePerf(pf); } leanTick(); if (LT.phase && tab === "health") renderLean(); }
-  catch (e) { $("pill").className = "pill down"; setText("pilltext", "App server stopped"); }
+  try { S = await api("/api/state"); }
+  catch (e) { $("pill").className = "pill down"; setText("pilltext", window.LOCAL_API ? "App error: " + e.message : "App server stopped"); return; }
+  try {
+    renderHeader(); runAlerts(); idleTrack(); const pf = perfUpdate();
+    if (tab === "live") { renderLive(); renderPerf(pf); }
+    if (tab === "drive") { renderDrive(); renderDrivePerf(pf); }
+    leanTick(); if (LT.phase && tab === "health") renderLean();
+  } catch (e) { console.error("render error", e); }      // a drawing bug must not look like a dead server
 }
 let ticks = 0;
 async function refreshTab(force) {
