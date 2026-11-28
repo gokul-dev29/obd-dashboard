@@ -190,6 +190,8 @@ function openChartModal(ch) {
         <button class="btn ghost" id="cm-next" aria-label="Next reading">▶</button>
         <button class="btn ghost" id="cm-max">Highest</button>
         <button class="btn ghost" id="cm-min">Lowest</button>
+        <button class="btn ghost" id="cm-zin" aria-label="Zoom in">Zoom +</button>
+        <button class="btn ghost" id="cm-zout" aria-label="Zoom out">Zoom −</button>
         <button class="btn ghost" id="cm-reset">Show all</button>
       </div>
       <div class="row cm-ctrl2" id="cm-ctrl2">
@@ -197,7 +199,7 @@ function openChartModal(ch) {
         <label id="cm-cmp-wrap">Compare with another trip <select id="cm-compare" class="sel"></select></label>
       </div>
       <div class="cm-stats" id="cm-stats"></div>
-      <p class="small muted">Drag across the chart to zoom into that stretch. Tap or hover to read a value; ◀ ▶ (or the arrow keys) step through readings.</p></div>`;
+      <p class="small muted" id="cm-help"></p></div>`;
     document.body.appendChild(m);
     const cv = $("cm-canvas");
     m.addEventListener("click", (e) => { if (e.target === m) closeChartModal(); });
@@ -214,23 +216,61 @@ function openChartModal(ch) {
       cmBuild();
     };
     const tsAt = (e) => { const c = cv._ch, r = cv.getBoundingClientRect(); return c.x0 + ((e.clientX - r.left - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0); };
-    let drag = null;
-    cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); drag = { x: e.clientX - r.left, ts: tsAt(e) }; });
+    const zoomTo = (center, span) => {           // keep the view inside the recorded range
+      const full = CM.full[1] - CM.full[0];
+      span = Math.max(Math.min(span, full), Math.min(5, full));
+      let a = center - span / 2, b = center + span / 2;
+      if (a < CM.full[0]) { b += CM.full[0] - a; a = CM.full[0]; }
+      if (b > CM.full[1]) { a -= b - CM.full[1]; b = CM.full[1]; }
+      CM.x0 = Math.max(CM.full[0], a); CM.x1 = Math.min(CM.full[1], b); cmDraw();
+    };
+    const zoomBy = (f) => zoomTo(cv._cur != null && cv._cur >= CM.x0 && cv._cur <= CM.x1 ? cv._cur : (CM.x0 + CM.x1) / 2, (CM.x1 - CM.x0) * f);
+    $("cm-zin").onclick = () => zoomBy(0.5);
+    $("cm-zout").onclick = () => zoomBy(2);
+    /* Mouse: drag across to zoom into that stretch, hover to read.
+       Touch: one finger moves the readout along the line; two fingers pinch to zoom and drag to pan. */
+    const touches = new Map();
+    let drag = null, pinch = null;
+    cv.addEventListener("pointerdown", (e) => {
+      try { cv.setPointerCapture(e.pointerId); } catch (err) { /* not capturable: fine, events still arrive */ }
+      if (e.pointerType === "mouse") { const r = cv.getBoundingClientRect(); drag = { x: e.clientX - r.left, ts: tsAt(e) }; return; }
+      touches.set(e.pointerId, e.clientX);
+      if (touches.size === 2) {
+        const [x1, x2] = [...touches.values()], r = cv.getBoundingClientRect(), c = cv._ch;
+        const toTs = (x) => c.x0 + ((x - r.left - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0);
+        pinch = { dist: Math.max(20, Math.abs(x2 - x1)), mid: toTs((x1 + x2) / 2), span: CM.x1 - CM.x0, midPx: (x1 + x2) / 2 };
+      } else if (touches.size === 1) { cv._cur = tsAt(e); redraw(cv); cmStats(); }
+    });
     cv.addEventListener("pointermove", (e) => {
-      const r = cv.getBoundingClientRect(), px = e.clientX - r.left;
-      if (drag && Math.abs(px - drag.x) > 8) { cv._sel = [drag.x, px]; cv._cur = null; }
-      else if (!drag && e.pointerType !== "mouse") return;
-      else if (!drag || Math.abs(px - drag.x) <= 8) cv._cur = tsAt(e);
-      redraw(cv); cmStats();
+      if (e.pointerType === "mouse") {
+        const r = cv.getBoundingClientRect(), px = e.clientX - r.left;
+        if (drag && Math.abs(px - drag.x) > 8) { cv._sel = [drag.x, px]; cv._cur = null; } else cv._cur = tsAt(e);
+        redraw(cv); cmStats(); return;
+      }
+      if (!touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, e.clientX);
+      if (pinch && touches.size >= 2) {
+        const [x1, x2] = [...touches.values()], c = cv._ch;
+        const span = pinch.span * pinch.dist / Math.max(20, Math.abs(x2 - x1));
+        const panTs = (((x1 + x2) / 2 - pinch.midPx) / (c.w - c.pad.l - c.pad.r)) * span;
+        zoomTo(pinch.mid - panTs, span);
+      } else if (touches.size === 1) { cv._cur = tsAt(e); redraw(cv); cmStats(); }
     });
-    cv.addEventListener("pointerup", (e) => {
-      if (drag && cv._sel) {
-        const a = drag.ts, b = tsAt(e);
-        if (Math.abs(b - a) > 1) { CM.x0 = Math.max(CM.full[0], Math.min(a, b)); CM.x1 = Math.min(CM.full[1], Math.max(a, b)); }
-        cv._sel = null; cmDraw();
-      } else if (drag) { cv._cur = drag.ts; redraw(cv); cmStats(); }
-      drag = null;
-    });
+    const endTouch = (e) => {
+      if (e.pointerType === "mouse") {
+        if (drag && cv._sel) {
+          const a = drag.ts, b = tsAt(e);
+          if (Math.abs(b - a) > 1) { CM.x0 = Math.max(CM.full[0], Math.min(a, b)); CM.x1 = Math.min(CM.full[1], Math.max(a, b)); }
+          cv._sel = null; cmDraw();
+        } else if (drag) { cv._cur = drag.ts; redraw(cv); cmStats(); }
+        drag = null; return;
+      }
+      touches.delete(e.pointerId);
+      if (touches.size < 2) pinch = null;
+    };
+    cv.addEventListener("pointerup", endTouch);
+    cv.addEventListener("pointercancel", endTouch);
+    cv.addEventListener("wheel", (e) => { e.preventDefault(); cv._cur = tsAt(e); zoomBy(e.deltaY < 0 ? 0.8 : 1.25); }, { passive: false });
     document.addEventListener("keydown", (e) => {
       if (m.hidden) return;
       if (e.key === "Escape") closeChartModal();
@@ -253,6 +293,9 @@ function openChartModal(ch) {
     $("cm-compare").innerHTML = `<option value="">None</option>` + list.map((t) => `<option value="${t.id}">${esc(when(t.start))} · ${num(t.distance_km, 1)} km</option>`).join("");
     $("cm-cmp-wrap").hidden = !list.length;
   }).catch(() => {});
+  setText("cm-help", matchMedia("(pointer: coarse)").matches
+    ? "Slide one finger along the chart to read values. Pinch with two fingers to zoom, and drag with two fingers to move along. ◀ ▶ step through readings."
+    : "Drag across the chart to zoom into that stretch, or use the mouse wheel. Hover to read a value; ◀ ▶ (or the arrow keys) step through readings.");
   m.hidden = false; document.body.style.overflow = "hidden";
   $("cm-canvas")._cur = null;
   cmBuild();
