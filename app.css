@@ -25,6 +25,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
 body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+button, a, [role="button"], .tp, canvas.chart { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, .tp:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mono, code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 h3 { margin: 0 0 10px; font-size: 14px; font-weight: 650; }
 .mt { margin-top: 18px; }
@@ -132,6 +134,7 @@ ul { padding-left: 18px; margin: 6px 0; }
 li + li { margin-top: 5px; }
 .progress { height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; margin: 8px 0; }
 .progress div { height: 100%; width: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform 1s linear; }
+#scanbar { transition-duration: 3s; }
 .block { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
 .block h4 { margin: 0 0 6px; font-size: 13px; }
 .bytes { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -296,7 +299,7 @@ input[type=password] { font: inherit; color: var(--ink); background: var(--surfa
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), visibility 0s; }
 .alertbar.on { transform: translateY(0); visibility: visible; transition: transform 200ms var(--ease-out), visibility 0s; }
 /* press feedback on everything tapped */
-.btn, .setnav button, .seg button, .tp, .seg button { transition: transform 160ms var(--ease-out); }
+.btn, .setnav button, .seg button, .tp { transition: transform 160ms var(--ease-out); }
 .btn:active:not(:disabled), .setnav button:active, .seg button:active, .tp:active { transform: scale(0.97); }
 /* pop-ups open from the centre and fade; closing is a little quicker */
 .modal { transition: opacity 200ms var(--ease-out); }
@@ -307,6 +310,10 @@ input[type=password] { font: inherit; color: var(--ink); background: var(--surfa
 }
 .modal.closing { opacity: 0; transition-duration: 150ms; }
 .modal.closing .modal-box { opacity: 0; transform: scale(0.96); transition-duration: 150ms; }
+@media (max-width: 560px) {
+  @starting-style { .modal .modal-box { transform: translateY(12px); } }
+  .modal.closing .modal-box { transform: translateY(12px); }
+}
 /* reduced motion: keep fades that explain a change, drop movement and scaling */
 @media (prefers-reduced-motion: reduce) {
   .toast, .toast.on { transform: translate(-50%, 0); }
