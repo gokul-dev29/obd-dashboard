@@ -223,12 +223,58 @@ function openChartModal(ch) {
     };
     const tsAt = (e) => { const c = cv._ch; return c.x0 + ((canvasX(cv, e.clientX) - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0); };
     const zoomTo = (center, span) => {           // keep the view inside the recorded range
+      stopFling();
       const full = CM.full[1] - CM.full[0];
       span = Math.max(Math.min(span, full), Math.min(5, full));
       let a = center - span / 2, b = center + span / 2;
       if (a < CM.full[0]) { b += CM.full[0] - a; a = CM.full[0]; }
       if (b > CM.full[1]) { a -= b - CM.full[1]; b = CM.full[1]; }
       CM.x0 = Math.max(CM.full[0], a); CM.x1 = Math.min(CM.full[1], b); cmDraw();
+    };
+    /* Touch panning feels physical: past the ends of the data the chart resists more the further you pull
+       (rubber band), a flick keeps gliding and slows like a scrolled list, and anything past an end springs
+       back (critically damped, response 0.4 s). Touching again catches it wherever it is. */
+    const rubber = (over, dim) => (over * dim * 0.55) / (dim + 0.55 * Math.abs(over));
+    const centreLimits = (span) => {          // where the view centre may sit for this span
+      const lo = CM.full[0] + span / 2, hi = CM.full[1] - span / 2;
+      return lo <= hi ? [lo, hi] : [(CM.full[0] + CM.full[1]) / 2, (CM.full[0] + CM.full[1]) / 2];
+    };
+    const spanLimits = () => { const full = CM.full[1] - CM.full[0]; return [Math.min(5, full), full]; };
+    const softView = (center, span) => {        // where the view sits while the fingers are down
+      const [smin, smax] = spanLimits();
+      if (span > smax) span = smax + rubber(span - smax, smax); else if (span < smin) span = smin - rubber(smin - span, smin);
+      const [lo, hi] = centreLimits(span);
+      if (center < lo) center = lo - rubber(lo - center, span); else if (center > hi) center = hi + rubber(center - hi, span);
+      return [center, span];
+    };
+    const fling = { raf: 0, hist: [] };
+    const stopFling = () => { cancelAnimationFrame(fling.raf); fling.raf = 0; };
+    const startFling = (v) => {                 // v: how fast the view centre moves, in seconds of data per second
+      stopFling();
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) {   // no glide or spring: settle at once
+        const [smin, smax] = spanLimits(), s = Math.min(smax, Math.max(smin, CM.x1 - CM.x0));
+        const [lo, hi] = centreLimits(s), c = Math.min(hi, Math.max(lo, (CM.x0 + CM.x1) / 2));
+        CM.x0 = c - s / 2; CM.x1 = c + s / 2; cmDraw(); return;
+      }
+      let c = (CM.x0 + CM.x1) / 2, s = CM.x1 - CM.x0, vs = 0, last = performance.now();
+      const w = 2 * Math.PI / 0.4, k = w * w, d = 2 * w;          // spring: damping ratio 1.0, response 0.4 s
+      const step = (now) => {
+        // stop if the pop-up closed or something else moved the view (reset, overlay, compare)
+        if ($("chartmodal").hidden || CM.x0 !== fling.x0 || CM.x1 !== fling.x1) { fling.raf = 0; return; }
+        const dt = Math.min(0.032, (now - last) / 1000); last = now;
+        const [smin, smax] = spanLimits(), st = Math.min(smax, Math.max(smin, s));
+        if (s !== st) { vs += (-k * (s - st) - d * vs) * dt; s += vs * dt; if (Math.abs(s - st) < st * 1e-4 && Math.abs(vs) < st * 1e-3) { s = st; vs = 0; } }
+        const [lo, hi] = centreLimits(s), ct = Math.min(hi, Math.max(lo, c));
+        const perPx = s / Math.max(1, cv._ch.w - cv._ch.pad.l - cv._ch.pad.r);
+        if (c === ct) { v *= Math.pow(0.998, dt * 1000); c += v * dt; }       // glide, slowing like a scroll
+        else { v += (-k * (c - ct) - d * v) * dt; c += v * dt; }               // past an end: spring back
+        const settled = c === ct ? Math.abs(v) / perPx < 8 : Math.abs(c - ct) / perPx < 0.5 && Math.abs(v) / perPx < 8;
+        if (settled && s === st) { c = Math.min(hi, Math.max(lo, c)); v = 0; }
+        CM.x0 = fling.x0 = c - s / 2; CM.x1 = fling.x1 = c + s / 2; cmDraw();
+        fling.raf = settled && s === st ? 0 : requestAnimationFrame(step);
+      };
+      fling.x0 = CM.x0; fling.x1 = CM.x1;
+      fling.raf = requestAnimationFrame(step);
     };
     const zoomBy = (f) => zoomTo(cv._cur != null && cv._cur >= CM.x0 && cv._cur <= CM.x1 ? cv._cur : (CM.x0 + CM.x1) / 2, (CM.x1 - CM.x0) * f);
     $("cm-zin").onclick = () => zoomBy(0.5);
@@ -239,11 +285,13 @@ function openChartModal(ch) {
     let drag = null, pinch = null;
     cv.addEventListener("pointerdown", (e) => {
       try { cv.setPointerCapture(e.pointerId); } catch (err) { /* not capturable: fine, events still arrive */ }
+      stopFling();                              // a touch catches a gliding chart where it is
       if (e.pointerType === "mouse") { drag = { x: canvasX(cv, e.clientX), ts: tsAt(e) }; return; }
       touches.set(e.pointerId, canvasX(cv, e.clientX));
       if (touches.size === 2) {
         const [x1, x2] = [...touches.values()], c = cv._ch;
         const toTs = (x) => c.x0 + ((x - c.pad.l) / (c.w - c.pad.l - c.pad.r)) * (c.x1 - c.x0);
+        fling.hist = [];
         pinch = { dist: Math.max(20, Math.abs(x2 - x1)), mid: toTs((x1 + x2) / 2), span: CM.x1 - CM.x0, midPx: (x1 + x2) / 2 };
       } else if (touches.size === 1) { cv._cur = tsAt(e); redraw(cv); cmStats(); }
     });
@@ -259,7 +307,10 @@ function openChartModal(ch) {
         const [x1, x2] = [...touches.values()], c = cv._ch;
         const span = pinch.span * pinch.dist / Math.max(20, Math.abs(x2 - x1));
         const panTs = (((x1 + x2) / 2 - pinch.midPx) / (c.w - c.pad.l - c.pad.r)) * span;
-        zoomTo(pinch.mid - panTs, span);
+        const [c2, s2] = softView(pinch.mid - panTs, span);
+        CM.x0 = c2 - s2 / 2; CM.x1 = c2 + s2 / 2; cmDraw();
+        const now = performance.now(); fling.hist.push([now, c2]);
+        while (fling.hist.length > 2 && now - fling.hist[0][0] > 100) fling.hist.shift();
       } else if (touches.size === 1) { cv._cur = tsAt(e); redraw(cv); cmStats(); }
     });
     const endTouch = (e) => {
@@ -272,7 +323,12 @@ function openChartModal(ch) {
         drag = null; return;
       }
       touches.delete(e.pointerId);
-      if (touches.size < 2) pinch = null;
+      if (touches.size < 2 && pinch) {
+        // release speed from the last ~100 ms; fingers that had stopped moving give no glide
+        const h = fling.hist, now = performance.now(), a = h[0], b = h[h.length - 1];
+        const v = h.length >= 2 && now - b[0] < 50 && b[0] > a[0] ? ((b[1] - a[1]) / (b[0] - a[0])) * 1000 : 0;
+        pinch = null; fling.hist = []; startFling(v);
+      }
     };
     cv.addEventListener("pointerup", endTouch);
     cv.addEventListener("pointercancel", endTouch);
