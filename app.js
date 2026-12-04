@@ -12,8 +12,8 @@ async function api(path, body) {
   return j;
 }
 function toast(msg) {
-  const t = $("toast"); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast.h); toast.h = setTimeout(() => (t.hidden = true), 3500);
+  const t = $("toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("on"), 3500);
 }
 function inr(x, dp = 0) {
   if (x == null || isNaN(x)) return "–";
@@ -302,6 +302,7 @@ function openChartModal(ch) {
   setText("cm-help", matchMedia("(pointer: coarse)").matches
     ? "Slide one finger along the chart to read values. Pinch with two fingers to zoom, and drag with two fingers to move along. ◀ ▶ step through readings."
     : "Drag across the chart to zoom into that stretch, or use the mouse wheel. Hover to read a value; ◀ ▶ (or the arrow keys) step through readings.");
+  clearTimeout(closeChartModal.t); m.classList.remove("closing");
   m.hidden = false; document.body.style.overflow = "hidden";
   $("cm-canvas")._cur = null;
   cmBuild();
@@ -337,7 +338,12 @@ function cmBuild() {
   $("cm-canvas")._cur = null;
   requestAnimationFrame(cmDraw);
 }
-function closeChartModal() { const m = $("chartmodal"); if (m) m.hidden = true; document.body.style.overflow = ""; }
+function closeChartModal() {
+  const m = $("chartmodal"); if (!m || m.hidden) return;
+  m.classList.add("closing"); document.body.style.overflow = "";
+  clearTimeout(closeChartModal.t);
+  closeChartModal.t = setTimeout(() => { m.hidden = true; m.classList.remove("closing"); }, 150);
+}
 function cmDraw() {
   const cv = $("cm-canvas"), o = CM.view || CM.opt, fx = o.fmtX || fmtT;
   lineChart(cv, CM.series, { ...o, x0: CM.x0, x1: CM.x1, xlabels: [fx(CM.x0), fx(CM.x1)], gap: Math.max(o.gap || 6, 6) });
@@ -944,10 +950,10 @@ function runAlerts() {
   const order = { critical: 0, warn: 1, info: 2 };
   const top = list.filter((a) => !AL.acked[a.id]).sort((a, b) => order[a.kind] - order[b.kind])[0] || null;
   const bar = $("alertbar"), t = Date.now() / 1000;
-  if (!top) { bar.hidden = true; AL.active = null; return; }
+  if (!top) { bar.classList.remove("on"); bar.setAttribute("aria-hidden", "true"); AL.active = null; return; }
   const isNew = !AL.active || AL.active.id !== top.id;
   AL.active = top;
-  bar.hidden = false; bar.className = "alertbar" + (top.kind === "critical" ? " critical" : "");
+  bar.classList.add("on"); bar.removeAttribute("aria-hidden"); bar.classList.toggle("critical", top.kind === "critical");
   setText("alerttext", top.text);
   if (isNew || (top.kind === "critical" && t - AL.lastBeep > 3)) { beep(top.kind); AL.lastBeep = t; }
 }
@@ -1010,9 +1016,11 @@ function renderLean() {
   const res = lsGet("sx4.leanResult", null);
   setText("lt-last", res ? "Last run " + when(res.ts) : "");
   let html;
+  let pct = null;
   if (LT.phase) {
-    const pct = LT.phase === "idle" ? Math.min(100, ((Date.now() / 1000 - LT.t0) / LT_IDLE_S) * 50) : LT.phase === "high" ? 50 + Math.min(50, (LT.inBand / LT_HIGH_S) * 50) : 0;
-    html = `<div class="progress"><div style="width:${pct}%"></div></div><p><b>${esc(LT.msg || "Checking the engine...")}</b></p>
+    pct = LT.phase === "idle" ? Math.min(100, ((Date.now() / 1000 - LT.t0) / LT_IDLE_S) * 50) : LT.phase === "high" ? 50 + Math.min(50, (LT.inBand / LT_HIGH_S) * 50) : 0;
+    // fixed markup while the test runs: only the text and the bar's transform change, so the bar glides
+    html = `<div class="progress"><div id="lt-bar"></div></div><p><b id="lt-msg"></b></p>
       <button class="btn ghost" id="lt-cancel">Cancel</button>`;
   } else {
     html = `<p class="small muted">With the car parked, in neutral and the handbrake on: the app reads the fuel trims at idle, then while you hold about 2,500 rpm for 30 seconds. A leak shows up lean at idle but nearly normal at 2,500 rpm; a weak air flow sensor or fuel supply stays lean at both. Takes about 2 minutes.</p>
@@ -1021,6 +1029,7 @@ function renderLean() {
       <div class="row"><button class="btn" id="lt-start">${res ? "Run the test again" : "Start lean test"}</button></div>`;
   }
   setHTML("lt-body", html);
+  if (pct != null) { $("lt-bar").style.transform = `scaleX(${pct / 100})`; setText("lt-msg", LT.msg || "Checking the engine..."); }
   const b = $("lt-start"); if (b) b.onclick = () => { LT.phase = "check"; LT.msg = ""; LT.t0 = Date.now() / 1000; leanTick(); renderLean(); };
   const c = $("lt-cancel"); if (c) c.onclick = () => { LT.phase = null; LT.msg = "Cancelled."; renderLean(); };
 }
@@ -1043,7 +1052,7 @@ async function renderHidden() {
   }
   const sc = X.scan;
   $("scanprog").hidden = !sc.running;
-  $("scanbar").style.width = sc.total ? (100 * sc.done) / sc.total + "%" : "0";
+  $("scanbar").style.transform = `scaleX(${sc.total ? sc.done / sc.total : 0})`;
   $("scan").disabled = $("scan22").disabled = sc.running;
   if (document.activeElement !== $("watch")) $("watch").checked = X.watch_mfr;
   const names = { rpm: "engine speed", speed: "speed", coolant: "coolant temperature", throttle: "throttle", map: "manifold pressure", iat: "intake air", load: "load", volt: "battery voltage" };

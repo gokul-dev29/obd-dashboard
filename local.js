@@ -998,7 +998,7 @@
       document.body.appendChild(m);
       m.addEventListener("click", (e) => {
         const b = e.target.closest("button"); if (!b && e.target !== m) return;
-        m.remove();
+        m.classList.add("closing"); setTimeout(() => m.remove(), 150);
         if (b && b.dataset.i != null) resolve(list[+b.dataset.i].address); else reject(Object.assign(new Error("cancelled"), { name: "NotFoundError" }));
       });
     });

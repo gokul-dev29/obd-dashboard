@@ -46,7 +46,7 @@
   <a href="#connection" data-tab="connection">Connection</a>
   <a href="#settings" data-tab="settings">Settings</a>
 </nav>
-<div class="alertbar" id="alertbar" role="alert" hidden><span id="alerttext"></span><button class="btn" id="alertok">OK</button></div>
+<div class="alertbar" id="alertbar" role="alert" aria-hidden="true"><span id="alerttext"></span><button class="btn" id="alertok">OK</button></div>
 <div class="banner" id="banner" hidden></div>
 <main>
   <!-- LIVE -->
@@ -291,7 +291,7 @@
     </div>
   </section>
 </main>
-<div class="toast" id="toast" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="local.js"></script>
 <script src="rules.js"></script>
 <script src="app.js"></script>
